@@ -17,6 +17,10 @@
 
 **الخصوصية**: كل بياناتك تبقى على تلفونك. موقعك (لأوقات الصلاة) ما ينرسل لأي خدمة.
 
+**نزّل التطبيق**: [آخر نسخة](https://github.com/laethiq/masbahati/releases/latest)
+
+إذا شفتوا أي خطأ، خصوصاً بنص ذكر أو دعاء، أتمنى [تكتبولي هنا](https://github.com/laethiq/masbahati/issues/new) حتى أصلّحه.
+
 ## التشغيل والبناء
 
 يحتاج Node.js، و(للأندرويد) Android SDK و JDK 21.
