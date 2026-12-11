@@ -1,48 +1,47 @@
-# مسبحتي — Masbahati
+<div dir="rtl">
 
-مسبحة إلكترونية عربية للأندرويد، هادئة وتشتغل بدون إنترنت.
+# مسبحتي 📿
+
+مسبحة إلكترونية مجانية للأندرويد، تشتغل بدون إنترنت.
 
 ## شنو بيها
 
-- **جلسات تسبيح**: تختار الأذكار وعدد كل ذكر (أو بلا حد)، وكل ما يخلص ذكر ينتقل للي بعده.
-- **مشاهد** خلف العداد تتغير مع تسبيحك: الأرض والأشجار، الرجل وحمل الذنوب، زبد البحر، ليلة النجوم، جلاء القلب، طريق الجنة، على الصراط، وغيرها.
-- **المسبحة العائمة**: فقاعة فوق باقي التطبيقات تسبّح منها، مع الصوت والاهتزاز والتسبيح التلقائي.
-- **شاشة القفل**: تسبّح من شاشة القفل مثل مشغّل الأغاني، أو بأزرار الصوت.
-- **التسبيح التلقائي**: بسرعة تختارها أو يتعلّم سرعة قراءتك، وتحفظ سرعاتك بأسماء.
-- **صوتي**: يعدّ الذكر لما تقوله بصوتك.
-- **التقويم الهجري والمناسبات**، **أوقات الصلاة والأذان**، **الأدعية والزيارات**، **أسماء الله الحسنى**، و**سجل** تسبيحك.
-- ست لغات: العربية، English، فارسی، اردو، Türkçe، Français — من اليمين لليسار.
+- تختار الأذكار وعدد كل ذكر، وتسبّح بضغطة على المسبحة.
+- مشهد هادئ خلف المسبحة يتغيّر وانت تسبّح.
+- مسبحة صغيرة تبقى فوق باقي التطبيقات، تسبّح منها وانت بأي تطبيق.
+- تسبّح من شاشة القفل بدون ما تفتح التطبيق.
+- تسبيح تلقائي بالسرعة اللي تختارها.
+- أوقات الصلاة والأذان، والتقويم الهجري والمناسبات.
+- الأدعية والزيارات وأسماء الله الحسنى.
+- سجل يحفظ تسبيحك كل يوم.
 
-النصوص الدينية من القرآن الكريم ومن «مفاتيح الجنان» والمصادر الشيعية.
+النصوص الدينية من القرآن الكريم ومن «مفاتيح الجنان».
 
-**الخصوصية**: كل بياناتك تبقى على تلفونك. موقعك (لأوقات الصلاة) ما ينرسل لأي خدمة.
+كل بياناتك تبقى على تلفونك، وموقعك (لأوقات الصلاة) ما ينرسل لأي مكان.
 
-**نزّل التطبيق**: [آخر نسخة](https://github.com/laethiq/masbahati/releases/latest)
+## نزّل التطبيق
+
+[آخر نسخة](https://github.com/laethiq/masbahati/releases/latest): نزّل ملف الـAPK وافتحه بتلفونك.
 
 إذا شفتوا أي خطأ، خصوصاً بنص ذكر أو دعاء، أتمنى [تكتبولي هنا](https://github.com/laethiq/masbahati/issues/new) حتى أصلّحه.
 
-## التشغيل والبناء
+لا تنسونا من صالح دعائكم 🤲
 
-يحتاج Node.js، و(للأندرويد) Android SDK و JDK 21.
+## للمبرمجين
+
+يحتاج Node.js، وللأندرويد Android SDK و JDK 21:
+
+</div>
 
 ```bash
 npm install
-npm run dev          # على الحاسبة: http://localhost:5173
-npx vitest run       # الفحوصات
+npm run dev          # http://localhost:5173
+npx vitest run
 npx vite build
 npx cap sync android
 cd android && ./gradlew assembleDebug
 ```
 
-الـAPK يطلع بـ`android/app/build/outputs/apk/debug/app-debug.apk`.
-
-مجلد `portable/` فيه ملف يشغّل التطبيق على أي حاسبة ويندوز من الفلاش (بعد `npx vite build`، انسخ `dist` إلى `portable/files/app`).
-
 ---
 
-## English
-
-**Masbahati** is a calm, offline Arabic tasbih (prayer-bead counter) app for Android, built with Vite and Capacitor.
-It has tasbih sessions with targets, animated scenes, a floating bubble over other apps, lock-screen counting,
-auto and voice counting, the Hijri calendar and occasions, prayer times and adhan, duas and ziyarat, the Names of Allah,
-and a history of your tasbih, in six languages. All data stays on the phone.
+**Masbahati**: a free, offline tasbih app for Android. [Download the latest version](https://github.com/laethiq/masbahati/releases/latest).
