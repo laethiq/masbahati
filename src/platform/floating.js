@@ -1,0 +1,103 @@
+/**
+ * «المسبحة العائمة» (Android only): a small bubble over other apps.
+ * Native side: android/.../FloatingPlugin.java + FloatingService.java.
+ * The bubble counts by itself; when the app comes back, consumeFloating() returns those taps
+ * so they are replayed through the same tap() rules (progress and «مجموعي» stay correct).
+ */
+import { Capacitor, registerPlugin } from '@capacitor/core';
+import { App } from '@capacitor/app';
+
+export const Floating = registerPlugin('Floating');
+
+export const floatingSupported = () => Capacitor.getPlatform() === 'android';
+
+/** autoMs: the pace while the app counts by itself («تلقائي»), so the bubble goes on with it (0 = off). */
+export function payload(session, progress, settings, autoMs = 0) {
+  return {
+    sessionId: session.id,
+    sessionName: session.name,
+    // -1 = «بلا حد» (plain JSON for the Java side)
+    items: session.items.map((i) => ({ text: i.text, target: i.target ?? -1 })),
+    index: progress.index,
+    count: progress.count,
+    vibrate: !!settings.vibration,
+    sound: !!settings.sound,
+    tapSound: settings.tapSound || 'wood',
+    autoMs: autoMs > 0 ? Math.round(autoMs) : 0,
+  };
+}
+
+export async function floatingRunning() {
+  if (!floatingSupported()) return false;
+  try { return (await Floating.isRunning()).value; } catch { return false; }
+}
+
+export async function canFloat() {
+  try { return (await Floating.canDrawOverlays()).value; } catch { return false; }
+}
+
+export function requestFloatPermission() {
+  return Floating.requestPermission();
+}
+
+/** Starts the bubble with this session, then sends the app to the background. */
+export async function startFloating(session, progress, settings, autoMs = 0) {
+  await Floating.show(payload(session, progress, settings, autoMs));
+  // Let the bubble's window be added while the app is still on screen (Xiaomi blocks it from the background).
+  await new Promise((r) => setTimeout(r, 600));
+  await App.minimizeApp();
+}
+
+/**
+ * { addFailed, closed, xiaomi, trace, crash }: the bubble could not show last time; it was closed on purpose;
+ * a Xiaomi phone (needs one more permission); what the bubble did; the last crash (both for a screenshot).
+ */
+export async function floatStatus() {
+  try { return await Floating.floatStatus(); } catch { return { addFailed: false, closed: true, xiaomi: false, trace: '', crash: '' }; }
+}
+
+/** Forgets the last crash once the app has shown it. */
+export function floatClear() {
+  return Floating.floatClear().catch(() => {});
+}
+
+/** The phone's share sheet with some text. */
+export function shareText(text, title) {
+  return Floating.share({ text, title }).catch(() => {});
+}
+
+export function openAppPermissions() {
+  return Floating.openAppPermissions().catch(() => {});
+}
+
+export function stopFloating() {
+  return Floating.hide();
+}
+
+/** Hands the bubble the latest progress (called when the app goes to the background). */
+export async function syncFloating(session, progress, settings, autoMs = 0) {
+  if (!floatingSupported()) return;
+  try { await Floating.sync(payload(session, progress, settings, autoMs)); } catch { /* bubble not running */ }
+}
+
+/** { taps, sessionId, running, autoEnded } — taps made in the bubble since the last call
+ * (autoEnded: it finished the session while counting by itself). */
+export async function consumeFloating() {
+  if (!floatingSupported()) return null;
+  try { return await Floating.consume(); } catch { return null; }
+}
+
+// ---------- «شاشة القفل»: tasbih from the lock screen and the volume buttons ----------
+
+export async function lockRunning() {
+  if (!floatingSupported()) return false;
+  try { return (await Floating.lockRunning()).value; } catch { return false; }
+}
+
+export function startLock(session, progress, settings) {
+  return Floating.lockStart({ ...payload(session, progress, settings), volume: settings.lockVolume !== false });
+}
+
+export function stopLock() {
+  return Floating.lockStop().catch(() => {});
+}

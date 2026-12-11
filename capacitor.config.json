@@ -1,0 +1,14 @@
+{
+  "appId": "com.laeth.masbahati",
+  "appName": "مسبحتي",
+  "webDir": "dist",
+  "android": {
+    "backgroundColor": "#F3EEE3"
+  },
+  "plugins": {
+    "LocalNotifications": {
+      "iconColor": "#7E9472",
+      "smallIcon": "ic_stat_masbaha"
+    }
+  }
+}

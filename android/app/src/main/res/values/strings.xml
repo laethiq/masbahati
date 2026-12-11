@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">مسبحتي</string>
+    <string name="title_activity_main">مسبحتي</string>
+    <string name="package_name">com.laeth.masbahati</string>
+    <string name="custom_url_scheme">com.laeth.masbahati</string>
+</resources>
