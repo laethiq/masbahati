@@ -63,6 +63,8 @@ public class FloatingService extends Service {
     private int autoMs;
     private final Runnable autoTick = () -> {
         if (autoMs <= 0 || bubble == null || appVisible) return;
+        // Lock-screen tasbih is on: it counts by itself (also with the screen off), not twice.
+        if (LockService.instance != null) { scheduleAuto(); return; }
         tap();
     };
 
@@ -122,7 +124,7 @@ public class FloatingService extends Service {
         trace(this, "stop");
         if (instance == this) instance = null;
         main.removeCallbacks(autoTick);
-        TapSound.release();
+        if (LockService.instance == null) TapSound.release();
         if (bubble != null && added) {
             try { wm.removeView(bubble); } catch (Exception ignored) { }
         }
@@ -427,6 +429,7 @@ public class FloatingService extends Service {
         reload();
         if (TasbihState.soundOn(this)) TapSound.play(this, TasbihState.tapSound(this));
         if (TasbihState.vibrateOn(this)) TasbihState.buzz(this, big);
+        if (LockService.instance != null) LockService.instance.refresh();
         if (autoMs > 0) {
             if (ends) stopAuto();
             else scheduleAuto();

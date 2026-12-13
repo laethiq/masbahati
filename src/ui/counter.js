@@ -731,7 +731,7 @@ export function mountCounter(app, ctx) {
         await ensurePermission().catch(() => false);
         ctx.save();
         try {
-          await startLock(session, progress(), state.settings);
+          await startLock(session, progress(), state.settings, autoOn ? state.settings.autoMs : 0);
           toast(t('c.lockOn'));
         } catch { /* could not start */ }
         refreshLock();

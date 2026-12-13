@@ -5,9 +5,18 @@ import android.app.NotificationChannel;
 import android.app.NotificationManager;
 import android.app.PendingIntent;
 import android.app.Service;
+import android.content.Context;
 import android.content.Intent;
 import android.content.SharedPreferences;
 import android.content.pm.ServiceInfo;
+import android.graphics.Bitmap;
+import android.graphics.Canvas;
+import android.graphics.Color;
+import android.graphics.LinearGradient;
+import android.graphics.Paint;
+import android.graphics.RectF;
+import android.graphics.Shader;
+import android.graphics.Typeface;
 import android.graphics.drawable.Icon;
 import android.media.AudioAttributes;
 import android.media.MediaMetadata;
@@ -16,17 +25,29 @@ import android.media.session.MediaSession;
 import android.media.session.PlaybackState;
 import android.os.Build;
 import android.os.Bundle;
+import android.os.Handler;
 import android.os.IBinder;
+import android.os.Looper;
+import android.os.PowerManager;
+import android.speech.tts.TextToSpeech;
+import android.text.Layout;
+import android.text.StaticLayout;
+import android.text.TextDirectionHeuristics;
+import android.text.TextPaint;
 import android.view.KeyEvent;
 
 import org.json.JSONArray;
 import org.json.JSONObject;
 
+import java.util.Locale;
+
 /**
  * «التسبيح من شاشة القفل»: the tasbih shows on the lock screen like a music player (a media session with a
- * MediaStyle notification), so it is there without opening the app or pulling down the notifications:
- * «التالي ⏭» = +1, «السابق ⏮» = back one. On Samsung it shows where music shows (and in the Now Bar).
- * With «أزرار الصوت» on, each press of a volume button is one tasbih, also with the screen off.
+ * MediaStyle notification), so it is there without opening the app or pulling down the notifications.
+ * Its big picture is the whole dhikr written out (read at ease, not a line running past); the beads button
+ * counts one, ■ stops. With «أزرار الصوت» on, each press of a volume button is one tasbih, also with the
+ * screen off. When the app was counting by itself («تلقائي»), it goes on here with the screen locked,
+ * with the app's sound, vibration and «نطق الذكر» as the person set them.
  * Counts go to TasbihState (same as the bubble), and the app takes them when it comes back.
  */
 public class LockService extends Service {
@@ -36,14 +57,37 @@ public class LockService extends Service {
     private static final String CHANNEL = "lock_tasbih";
     private static final int NOTIFICATION_ID = 7303;
     static final String ACTION_TAP = "com.laeth.masbahati.LOCK_TAP";
-    static final String ACTION_UNDO = "com.laeth.masbahati.LOCK_UNDO";
     static final String ACTION_STOP = "com.laeth.masbahati.LOCK_STOP";
     private static final String CUSTOM_STOP = "stop";
     private static final String CUSTOM_TAP = "tap";
-    private static final String CUSTOM_UNDO = "undo";
 
+    private final Handler main = new Handler(Looper.getMainLooper());
     private MediaSession session;
     private boolean remoteVolume;
+
+    // The big picture: drawn again only when the dhikr changes.
+    private String artText;
+    private Bitmap art;
+
+    // «تلقائي» with the screen locked (0 = off). A partial wake lock keeps it going with the screen off.
+    private int autoMs;
+    private PowerManager.WakeLock wake;
+    private final Runnable autoTick = new Runnable() {
+        @Override
+        public void run() {
+            if (autoMs <= 0 || FloatingService.appVisible) return;
+            // «نطق الذكر»: the next one waits until this one has been said (as in the app).
+            if (speakOn() && tts != null && tts.isSpeaking()) {
+                main.postDelayed(this, 150);
+                return;
+            }
+            tapOnce();
+        }
+    };
+
+    // «نطق الذكر»
+    private TextToSpeech tts;
+    private boolean ttsOk;
 
     @Override
     public IBinder onBind(Intent intent) {
@@ -64,6 +108,7 @@ public class LockService extends Service {
         } else {
             startForeground(NOTIFICATION_ID, n);
         }
+        applyAuto();
     }
 
     @Override
@@ -74,14 +119,20 @@ public class LockService extends Service {
             return START_NOT_STICKY;
         }
         if (ACTION_TAP.equals(a)) tapOnce();
-        else if (ACTION_UNDO.equals(a)) undoOnce();
         else refresh();
         return START_NOT_STICKY;
     }
 
     @Override
     public void onDestroy() {
-        instance = null;
+        if (instance == this) instance = null;
+        main.removeCallbacks(autoTick);
+        releaseWake();
+        if (tts != null) {
+            try { tts.stop(); tts.shutdown(); } catch (Exception ignored) { }
+            tts = null;
+        }
+        if (FloatingService.instance == null) TapSound.release();
         if (session != null) {
             try { session.setActive(false); session.release(); } catch (Exception ignored) { }
             session = null;
@@ -89,37 +140,123 @@ public class LockService extends Service {
         super.onDestroy();
     }
 
-    /** New session or settings from the app. */
+    /** New session or settings from the app (called from the plugin's thread too). */
     void refresh() {
-        applyVolumeButtons();
-        update();
-    }
-
-    private void tapOnce() {
-        boolean big = TasbihState.tap(this);
-        if (TasbihState.vibrateOn(this)) TasbihState.buzz(this, big);
-        update();
-    }
-
-    /** One back (only taps not yet taken by the app). */
-    private void undoOnce() {
-        SharedPreferences p = FloatingPlugin.prefs(this);
-        int pending = p.getInt("pending", 0);
-        if (pending <= 0) return;
-        JSONArray items = TasbihState.items(p);
-        int[] pos = TasbihState.position(p, items);
-        int index = pos[0];
-        int count = pos[1];
-        if (count > 0) {
-            count -= 1;
-        } else {
-            index = index > 0 ? index - 1 : Math.max(0, items.length() - 1);
-            int t = TasbihState.target(items, index);
-            count = t > 0 ? t - 1 : 0;
+        if (Looper.myLooper() != Looper.getMainLooper()) {
+            main.post(this::refresh);
+            return;
         }
-        p.edit().putInt("index", index).putInt("count", count).putInt("pending", pending - 1).apply();
+        applyVolumeButtons();
+        applyAuto();
         update();
     }
+
+    /** The app came to the front (it counts by itself then) or went away (auto goes on here). */
+    void appShown(boolean visible) {
+        main.post(() -> {
+            if (visible) {
+                main.removeCallbacks(autoTick);
+                releaseWake();
+            } else {
+                scheduleAuto();
+            }
+        });
+    }
+
+    /** One tasbih: from the beads button, a volume button, a headset, or auto. */
+    private void tapOnce() {
+        SharedPreferences p = FloatingPlugin.prefs(this);
+        if (TasbihState.items(p).length() == 0) return;
+        String said = TasbihState.currentText(this);
+        boolean ends = TasbihState.nextTapEndsSession(p);
+        boolean big = TasbihState.tap(this);
+        if (TasbihState.soundOn(this)) TapSound.play(this, TasbihState.tapSound(this));
+        if (TasbihState.vibrateOn(this)) TasbihState.buzz(this, big);
+        if (speakOn()) speak(said);
+        if (FloatingService.instance != null) FloatingService.instance.reload();
+        update();
+        if (autoMs > 0) {
+            if (ends) stopAuto();
+            else scheduleAuto();
+        }
+    }
+
+    // ---------- «تلقائي» with the screen locked ----------
+
+    private void applyAuto() {
+        int ms = Math.max(0, FloatingPlugin.prefs(this).getInt("autoMs", 0));
+        if (ms > 0 && ms < 300) ms = 300;
+        if (ms == autoMs) return;
+        autoMs = ms;
+        if (autoMs > 0 && speakOn()) ensureTts();
+        scheduleAuto();
+    }
+
+    /** The next auto tap, a full beat from now (a tap by hand also starts the beat again, as in the app). */
+    private void scheduleAuto() {
+        main.removeCallbacks(autoTick);
+        if (autoMs <= 0 || FloatingService.appVisible) {
+            releaseWake();
+            return;
+        }
+        holdWake();
+        main.postDelayed(autoTick, autoMs);
+    }
+
+    /** The session is finished: auto stops (as in the app), and the app stops its own when it comes back. */
+    private void stopAuto() {
+        autoMs = 0;
+        main.removeCallbacks(autoTick);
+        releaseWake();
+        FloatingPlugin.prefs(this).edit().putInt("autoMs", 0).putBoolean("autoEnded", true).apply();
+    }
+
+    private void holdWake() {
+        try {
+            if (wake == null) {
+                PowerManager pm = (PowerManager) getSystemService(Context.POWER_SERVICE);
+                wake = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "masbahati:auto");
+                wake.setReferenceCounted(false);
+            }
+            // Renewed at every tap; if something goes wrong it lets go by itself.
+            wake.acquire(Math.max(60_000L, autoMs * 4L));
+        } catch (Exception ignored) { }
+    }
+
+    private void releaseWake() {
+        try { if (wake != null && wake.isHeld()) wake.release(); } catch (Exception ignored) { }
+    }
+
+    // ---------- «نطق الذكر» ----------
+
+    private boolean speakOn() {
+        return FloatingPlugin.prefs(this).getBoolean("speak", false);
+    }
+
+    private void ensureTts() {
+        if (tts != null) return;
+        tts = new TextToSpeech(this, (status) -> {
+            if (status != TextToSpeech.SUCCESS || tts == null) return;
+            Locale ar = new Locale("ar");
+            ttsOk = tts.isLanguageAvailable(ar) >= TextToSpeech.LANG_AVAILABLE;
+            if (ttsOk) tts.setLanguage(ar);
+        });
+        tts.setAudioAttributes(new AudioAttributes.Builder()
+            .setUsage(AudioAttributes.USAGE_MEDIA)
+            .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
+            .build());
+    }
+
+    private void speak(String text) {
+        ensureTts();
+        if (!ttsOk || text == null || text.isEmpty()) return;
+        try {
+            tts.setSpeechRate(FloatingPlugin.prefs(this).getFloat("speakRate", 1f));
+            tts.speak(text, TextToSpeech.QUEUE_FLUSH, null, "tasbih");
+        } catch (Exception ignored) { }
+    }
+
+    // ---------- the player ----------
 
     private PendingIntent openApp() {
         Intent open = new Intent(this, MainActivity.class);
@@ -128,27 +265,24 @@ public class LockService extends Service {
     }
 
     /**
-     * The "music player": its buttons are the tasbih's own (beads = +1, ↶ = back one, ■ = stop), not ⏮ ⏭.
-     * They are custom actions: Android 13+ puts the first two where ⏮ and ⏭ would be. A headset's
-     * next / previous buttons still count and go back.
+     * The "music player": its buttons are the tasbih's own (beads = +1, ■ = stop), not ⏮ ⏭. They are
+     * custom actions: Android 13+ puts them where ⏮ and ⏭ would be. A headset's next button counts too.
      */
     private void createSession() {
         try {
             session = new MediaSession(this, "masbahati-tasbih");
             session.setCallback(new MediaSession.Callback() {
                 @Override public void onSkipToNext() { tapOnce(); }
-                @Override public void onSkipToPrevious() { undoOnce(); }
                 @Override public void onCustomAction(String action, Bundle extras) {
                     if (CUSTOM_TAP.equals(action)) tapOnce();
-                    else if (CUSTOM_UNDO.equals(action)) undoOnce();
                     else if (CUSTOM_STOP.equals(action)) stopSelf();
                 }
                 @SuppressWarnings("deprecation")
                 @Override public boolean onMediaButtonEvent(Intent i) {
                     KeyEvent k = i.getParcelableExtra(Intent.EXTRA_KEY_EVENT);
-                    if (k != null && k.getAction() == KeyEvent.ACTION_DOWN) {
-                        if (k.getKeyCode() == KeyEvent.KEYCODE_MEDIA_NEXT) { tapOnce(); return true; }
-                        if (k.getKeyCode() == KeyEvent.KEYCODE_MEDIA_PREVIOUS) { undoOnce(); return true; }
+                    if (k != null && k.getAction() == KeyEvent.ACTION_DOWN && k.getKeyCode() == KeyEvent.KEYCODE_MEDIA_NEXT) {
+                        tapOnce();
+                        return true;
                     }
                     return super.onMediaButtonEvent(i);
                 }
@@ -180,7 +314,10 @@ public class LockService extends Service {
         } catch (Exception ignored) { }
     }
 
-    /** What the lock-screen player shows: the dhikr as the title, the count under it. */
+    /**
+     * What the lock-screen player shows: the big picture is the whole dhikr, written out; under it the
+     * session's name and the count (short, so nothing runs past).
+     */
     private void updateSession() {
         if (session == null) return;
         SharedPreferences p = FloatingPlugin.prefs(this);
@@ -189,22 +326,66 @@ public class LockService extends Service {
         JSONObject it = items.optJSONObject(pos[0]);
         String dhikr = it == null ? "" : it.optString("text", "");
         int target = TasbihState.target(items, pos[0]);
-        String countText = target > 0 ? "\u2066" + pos[1] + " / " + target + "\u2069" : String.valueOf(pos[1]); // «6 / 33» in that order on an Arabic phone
+        String countText = target > 0 ? "⁦" + pos[1] + " / " + target + "⁩" : String.valueOf(pos[1]); // «6 / 33» in that order on an Arabic phone
         String name = p.getString("name", "");
         try {
             session.setMetadata(new MediaMetadata.Builder()
-                .putString(MediaMetadata.METADATA_KEY_TITLE, dhikr)
+                .putString(MediaMetadata.METADATA_KEY_TITLE, name.isEmpty() ? "مسبحتي" : name)
                 .putString(MediaMetadata.METADATA_KEY_ARTIST, countText)
-                .putString(MediaMetadata.METADATA_KEY_ALBUM, name)
+                .putBitmap(MediaMetadata.METADATA_KEY_ALBUM_ART, art(dhikr))
                 .build());
             session.setPlaybackState(new PlaybackState.Builder()
                 .setState(PlaybackState.STATE_PLAYING, 0, 0f)
                 .setActions(0)
-                .addCustomAction(new PlaybackState.CustomAction.Builder(CUSTOM_UNDO, "تراجع", R.drawable.ic_tasbih_undo).build())
                 .addCustomAction(new PlaybackState.CustomAction.Builder(CUSTOM_TAP, "سبّح", R.drawable.ic_stat_masbaha).build())
                 .addCustomAction(new PlaybackState.CustomAction.Builder(CUSTOM_STOP, "إيقاف", R.drawable.ic_tasbih_stop).build())
                 .build());
         } catch (Exception ignored) { }
+    }
+
+    /**
+     * The whole dhikr on a calm dark-green square, as large as fits, in several lines. The lower part is
+     * left plain: phones write the name and the count over it.
+     */
+    private Bitmap art(String dhikr) {
+        if (art != null && dhikr.equals(artText)) return art;
+        final int s = 720;
+        Bitmap b = Bitmap.createBitmap(s, s, Bitmap.Config.ARGB_8888);
+        Canvas c = new Canvas(b);
+        Paint bg = new Paint();
+        bg.setShader(new LinearGradient(0, 0, 0, s, Color.parseColor("#26392d"), Color.parseColor("#0d140f"), Shader.TileMode.CLAMP));
+        c.drawRect(0, 0, s, s, bg);
+        Paint frame = new Paint(Paint.ANTI_ALIAS_FLAG);
+        frame.setStyle(Paint.Style.STROKE);
+        frame.setStrokeWidth(3);
+        frame.setColor(Color.parseColor("#55E9C46A"));
+        c.drawRoundRect(new RectF(26, 26, s - 26, s - 26), 40, 40, frame);
+
+        TextPaint tp = new TextPaint(Paint.ANTI_ALIAS_FLAG);
+        tp.setColor(Color.parseColor("#F6EEDC"));
+        tp.setTypeface(Typeface.create(Typeface.SERIF, Typeface.BOLD));
+        int width = s - 130;
+        int boxTop = 70;
+        int boxH = 400; // the upper part; the rest is left for the name and the count
+        StaticLayout layout = null;
+        for (float size = 66; size >= 22; size -= 2) {
+            tp.setTextSize(size);
+            layout = StaticLayout.Builder.obtain(dhikr, 0, dhikr.length(), tp, width)
+                .setAlignment(Layout.Alignment.ALIGN_CENTER)
+                .setTextDirection(TextDirectionHeuristics.RTL)
+                .setLineSpacing(0, 1.18f)
+                .build();
+            if (layout.getHeight() <= boxH) break;
+        }
+        if (layout != null) {
+            c.save();
+            c.translate((s - width) / 2f, boxTop + Math.max(0, (boxH - layout.getHeight()) / 2f));
+            layout.draw(c);
+            c.restore();
+        }
+        art = b;
+        artText = dhikr;
+        return b;
     }
 
     private void createChannel() {
@@ -237,18 +418,19 @@ public class LockService extends Service {
         JSONObject it = items.optJSONObject(pos[0]);
         String dhikr = it == null ? "" : it.optString("text", "");
         int target = TasbihState.target(items, pos[0]);
-        String countText = target > 0 ? "\u2066" + pos[1] + " / " + target + "\u2069" : String.valueOf(pos[1]); // «6 / 33» in that order on an Arabic phone
+        String countText = target > 0 ? "⁦" + pos[1] + " / " + target + "⁩" : String.valueOf(pos[1]); // «6 / 33» in that order on an Arabic phone
         String name = p.getString("name", "");
         boolean volume = p.getBoolean("lockVolume", true);
 
         Notification.MediaStyle style = new Notification.MediaStyle();
         if (session != null) style.setMediaSession(session.getSessionToken());
-        // Older phones show the notification's own buttons: «تراجع» and «سبّح +1» stay visible when it is small.
+        // Older phones show the notification's own buttons: «سبّح +1» and «إيقاف» stay visible when it is small.
         style.setShowActionsInCompactView(0, 1);
 
         Notification.Builder b = Build.VERSION.SDK_INT >= Build.VERSION_CODES.O ? new Notification.Builder(this, CHANNEL) : new Notification.Builder(this);
         b.setSmallIcon(R.drawable.ic_stat_masbaha)
-            .setContentTitle(dhikr.length() > 60 ? dhikr.substring(0, 60) + "…" : dhikr)
+            .setLargeIcon(art(dhikr))
+            .setContentTitle(dhikr)
             .setContentText(countText + (name.isEmpty() ? "" : "  ·  " + name) + (volume ? "  ·  أزرار الصوت = تسبيحة" : ""))
             .setContentIntent(openApp())
             .setOngoing(true)
@@ -257,7 +439,6 @@ public class LockService extends Service {
             .setVisibility(Notification.VISIBILITY_PUBLIC)
             .setCategory(Notification.CATEGORY_TRANSPORT)
             .setStyle(style)
-            .addAction(action(R.drawable.ic_tasbih_undo, "تراجع", self(ACTION_UNDO, 12)))
             .addAction(action(R.drawable.ic_stat_masbaha, "سبّح +1", self(ACTION_TAP, 11)))
             .addAction(action(R.drawable.ic_tasbih_stop, "إيقاف", self(ACTION_STOP, 13)));
         if (Build.VERSION.SDK_INT >= 31) b.setForegroundServiceBehavior(Notification.FOREGROUND_SERVICE_IMMEDIATE);

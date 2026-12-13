@@ -160,7 +160,7 @@ export default {
   "oc.note": "Les dates suivent le calendrier du téléphone avec votre correction. Quand les récits diffèrent, le jour retenu est celui commémoré en Irak.",
   "c.lock": "Verrou",
   "c.lockTitle": "Tasbih depuis l’écran verrouillé",
-  "c.lockMsg": "Il s’affiche sur l’écran verrouillé comme un lecteur de musique, pour compter sans ouvrir l’app : le bouton chapelet = +1, la flèche = annuler. Sur Samsung, il apparaît là où s’affiche la musique (ou dans la Now Bar).",
+  "c.lockMsg": "Il s’affiche sur l’écran verrouillé comme un lecteur de musique, avec le dhikr écrit en entier dans le grand carré ; comptez avec le bouton chapelet sans ouvrir l’app. Si le tasbih automatique est activé, il continue écran verrouillé, avec le son, la vibration et la lecture du dhikr selon vos réglages. Sur Samsung, il apparaît là où s’affiche la musique (ou dans la Now Bar).",
   "c.lockVolume": "Compter avec les boutons de volume (même écran éteint)",
   "c.lockStart": "Commencer",
   "c.lockOn": "Verrouillez l’écran et comptez avec le bouton chapelet du lecteur de l’écran verrouillé ou les boutons de volume",

@@ -24,6 +24,9 @@ export function payload(session, progress, settings, autoMs = 0) {
     sound: !!settings.sound,
     tapSound: settings.tapSound || 'wood',
     autoMs: autoMs > 0 ? Math.round(autoMs) : 0,
+    // «نطق الذكر»: said aloud also with the screen locked
+    speak: !!settings.speak,
+    speakRate: Number(settings.speakRate) || 1,
   };
 }
 
@@ -94,8 +97,9 @@ export async function lockRunning() {
   try { return (await Floating.lockRunning()).value; } catch { return false; }
 }
 
-export function startLock(session, progress, settings) {
-  return Floating.lockStart({ ...payload(session, progress, settings), volume: settings.lockVolume !== false });
+/** autoMs: «تلقائي» goes on with the screen locked at this pace (0 = off). */
+export function startLock(session, progress, settings, autoMs = 0) {
+  return Floating.lockStart({ ...payload(session, progress, settings, autoMs), volume: settings.lockVolume !== false });
 }
 
 export function stopLock() {

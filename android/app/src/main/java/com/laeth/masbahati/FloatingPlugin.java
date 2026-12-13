@@ -177,9 +177,9 @@ public class FloatingPlugin extends Plugin {
         if (prefs(getContext()).getInt("pending", 0) == 0) {
             writeSession(call, false);
             if (VoiceService.instance != null) VoiceService.instance.refresh();
-            if (LockService.instance != null) LockService.instance.refresh();
         }
         if (FloatingService.instance != null) FloatingService.instance.reload();
+        if (LockService.instance != null) LockService.instance.refresh();
         call.resolve();
     }
 
@@ -251,7 +251,9 @@ public class FloatingPlugin extends Plugin {
         SharedPreferences p = prefs(getContext());
         // Taps still waiting for the app are ahead of the app's progress: keep counting from them.
         if (p.getInt("pending", 0) == 0) writeSession(call, false);
-        p.edit().putBoolean("lockVolume", Boolean.TRUE.equals(call.getBoolean("volume", true))).apply();
+        // Sound, vibration, «نطق الذكر» and the auto pace go on with the screen locked.
+        writeSettings(call);
+        p.edit().putBoolean("lockVolume", Boolean.TRUE.equals(call.getBoolean("volume", true))).putBoolean("autoEnded", false).apply();
         if (LockService.instance != null) {
             LockService.instance.refresh();
         } else {
@@ -407,6 +409,8 @@ public class FloatingPlugin extends Plugin {
             Integer ms = call.getInt("autoMs", 0);
             e.putInt("autoMs", ms == null ? 0 : Math.max(0, ms));
         }
+        if (d.has("speak")) e.putBoolean("speak", Boolean.TRUE.equals(call.getBoolean("speak", false)));
+        if (d.has("speakRate")) e.putFloat("speakRate", (float) d.optDouble("speakRate", 1.0));
         e.apply();
     }
 
@@ -429,11 +433,13 @@ public class FloatingPlugin extends Plugin {
     protected void handleOnResume() {
         FloatingService.appVisible = true;
         if (FloatingService.instance != null) FloatingService.instance.setBubbleVisible(false);
+        if (LockService.instance != null) LockService.instance.appShown(true);
     }
 
     @Override
     protected void handleOnPause() {
         FloatingService.appVisible = false;
+        if (LockService.instance != null) LockService.instance.appShown(false);
         if (FloatingService.instance != null) FloatingService.instance.setBubbleVisible(true);
         else if (!prefs(getContext()).getBoolean("closed", true)) FloatingService.trace(getContext(), "app hidden, bubble service not running");
     }

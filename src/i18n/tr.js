@@ -160,7 +160,7 @@ export default {
   "oc.note": "Tarihler telefonun takvimine ve düzeltmenize göredir. Rivayetlerin farklı olduğu yerde Irak’ta anılan gün esas alınır.",
   "c.lock": "Kilit",
   "c.lockTitle": "Kilit ekranından tesbih",
-  "c.lockMsg": "Kilit ekranında müzik çalar gibi görünür, uygulamayı açmadan sayarsınız: tesbih düğmesi = +1, ok düğmesi = geri al. Samsung’da müziğin göründüğü yerde (veya Now Bar’da) görünür.",
+  "c.lockMsg": "Kilit ekranında müzik çalar gibi görünür, büyük karede zikrin tamamı yazılıdır; uygulamayı açmadan tesbih düğmesiyle sayarsınız. Otomatik tesbih açıksa ekran kilitliyken de sürer; ses, titreşim ve zikrin okunması ayarlarınıza göre. Samsung’da müziğin göründüğü yerde (veya Now Bar’da) görünür.",
   "c.lockVolume": "Ses tuşlarıyla say (ekran kapalıyken de)",
   "c.lockStart": "Başlat",
   "c.lockOn": "Ekranı kilitleyin ve kilit ekranı oynatıcısındaki tesbih düğmesi ya da ses tuşlarıyla sayın",
