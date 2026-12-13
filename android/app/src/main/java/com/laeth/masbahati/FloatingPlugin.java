@@ -253,7 +253,7 @@ public class FloatingPlugin extends Plugin {
         if (p.getInt("pending", 0) == 0) writeSession(call, false);
         // Sound, vibration, «نطق الذكر» and the auto pace go on with the screen locked.
         writeSettings(call);
-        p.edit().putBoolean("lockVolume", Boolean.TRUE.equals(call.getBoolean("volume", true))).putBoolean("autoEnded", false).apply();
+        p.edit().putBoolean("lockVolume", Boolean.TRUE.equals(call.getBoolean("volume", false))).putBoolean("autoEnded", false).apply();
         if (LockService.instance != null) {
             LockService.instance.refresh();
         } else {

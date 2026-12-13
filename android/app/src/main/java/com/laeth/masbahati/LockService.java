@@ -297,7 +297,7 @@ public class LockService extends Service {
     /** «أزرار الصوت»: the volume buttons talk to this "remote" volume instead of the phone's sound. */
     private void applyVolumeButtons() {
         if (session == null) return;
-        boolean on = FloatingPlugin.prefs(this).getBoolean("lockVolume", true);
+        boolean on = FloatingPlugin.prefs(this).getBoolean("lockVolume", false);
         if (on == remoteVolume) return;
         try {
             if (on) {
@@ -420,7 +420,7 @@ public class LockService extends Service {
         int target = TasbihState.target(items, pos[0]);
         String countText = target > 0 ? "⁦" + pos[1] + " / " + target + "⁩" : String.valueOf(pos[1]); // «6 / 33» in that order on an Arabic phone
         String name = p.getString("name", "");
-        boolean volume = p.getBoolean("lockVolume", true);
+        boolean volume = p.getBoolean("lockVolume", false);
 
         Notification.MediaStyle style = new Notification.MediaStyle();
         if (session != null) style.setMediaSession(session.getSessionToken());

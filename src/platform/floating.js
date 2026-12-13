@@ -99,7 +99,7 @@ export async function lockRunning() {
 
 /** autoMs: «تلقائي» goes on with the screen locked at this pace (0 = off). */
 export function startLock(session, progress, settings, autoMs = 0) {
-  return Floating.lockStart({ ...payload(session, progress, settings, autoMs), volume: settings.lockVolume !== false });
+  return Floating.lockStart({ ...payload(session, progress, settings, autoMs), volume: settings.volumeTap === true });
 }
 
 export function stopLock() {

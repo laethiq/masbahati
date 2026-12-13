@@ -17,7 +17,7 @@ describe('loadState', () => {
     const s = loadState(fakeStorage());
     expect(s.sessions.map((x) => x.id)).toEqual(['after-prayer', 'zahra', 'morning', 'evening', 'free']);
     expect(s.lastSessionId).toBe('after-prayer');
-    expect(s.settings).toEqual({ sound: true, vibration: true, voice: false, tapSound: 'wood', autoMs: 2000, lang: expect.any(String), gloss: true, awake: false, scenes: true, theme: 'light', speak: false, speakRate: 1, fontScale: 1, font: 'default', hijriAdjust: 0, lockVolume: true, paces: [] });
+    expect(s.settings).toEqual({ sound: true, vibration: true, voice: false, tapSound: 'wood', autoMs: 2000, lang: expect.any(String), gloss: true, awake: false, scenes: true, theme: 'light', speak: false, speakRate: 1, fontScale: 1, font: 'default', hijriAdjust: 0, volumeTap: false, paces: [] });
     expect(s.reminders).toEqual([]);
     expect(s.place).toBeNull();
     expect(s.prayer.method).toBe('jafari');

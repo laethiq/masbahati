@@ -15,7 +15,7 @@ function defaults(lang = 'ar') {
     progress: {},
     stats: emptyStats(),
     reminders: [],
-    settings: { sound: true, vibration: true, voice: false, tapSound: 'wood', autoMs: 2000, lang, gloss: true, awake: false, scenes: true, theme: 'light', speak: false, speakRate: 1, fontScale: 1, font: 'default', hijriAdjust: 0, lockVolume: true, paces: [] },
+    settings: { sound: true, vibration: true, voice: false, tapSound: 'wood', autoMs: 2000, lang, gloss: true, awake: false, scenes: true, theme: 'light', speak: false, speakRate: 1, fontScale: 1, font: 'default', hijriAdjust: 0, volumeTap: false, paces: [] },
     duas: [],
     place: null,
     prayer: normPrayer(),

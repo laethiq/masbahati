@@ -668,6 +668,12 @@ export function mountCounter(app, ctx) {
     // Only once the app has really been away (this also runs right after the bubble is started).
     const started = floatStartedAt && Date.now() - floatStartedAt > 1500;
     if (started) floatStartedAt = 0;
+    // Back in the app: the bubble is done and goes away, and «عائمة» is off (press it again next time).
+    // Not in the moment right after pressing «عائمة», while the app is still going away.
+    if (running && (started || !floatStartedAt)) {
+      await stopFloating();
+      els.float.setAttribute('aria-pressed', 'false');
+    }
     // The bubble was started but the phone did not show it (Xiaomi needs one more permission).
     if (running && st.addFailed) return floatTrouble(st, t('c.floatHidden'));
     // It stopped by itself (not with its × or the app's button), or the app crashed while it was on.
@@ -722,9 +728,9 @@ export function mountCounter(app, ctx) {
       const box = html(`<div>
         <p class="st-note" style="margin:0 0 12px">${esc(t('c.lockMsg'))}</p>
         <label class="st-row card"><span class="st-label">${t('c.lockVolume')}</span>
-          <span class="st-switch"><input type="checkbox" data-vol ${state.settings.lockVolume !== false ? 'checked' : ''}><i></i></span></label>
+          <span class="st-switch"><input type="checkbox" data-vol ${state.settings.volumeTap === true ? 'checked' : ''}><i></i></span></label>
         <div class="actions"><button class="btn" data-go>${ICONS.lock} ${t('c.lockStart')}</button><button class="btn ghost" data-no>${t('cancel')}</button></div></div>`);
-      box.querySelector('[data-vol]').onchange = (e) => { state.settings.lockVolume = e.target.checked; ctx.save(); };
+      box.querySelector('[data-vol]').onchange = (e) => { state.settings.volumeTap = e.target.checked; ctx.save(); };
       box.querySelector('[data-no]').onclick = close;
       box.querySelector('[data-go]').onclick = async () => {
         close();
