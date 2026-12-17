@@ -15,7 +15,7 @@ import { createRainland } from './rainland.js';
 import { html, esc, confirmSheet, openSheet, fmt, toast } from './dom.js';
 import { ICONS } from './icons.js';
 import { navBar } from './nav.js';
-import { floatingSupported, floatingRunning, canFloat, requestFloatPermission, startFloating, stopFloating, floatStatus, floatClear, shareText, openAppPermissions, lockRunning, startLock, stopLock } from '../platform/floating.js';
+import { floatingSupported, floatingRunning, canFloat, requestFloatPermission, startFloating, stopFloating, floatStatus, floatClear, shareText, openAppPermissions, lockRunning, startLock, stopLock, readyAuto } from '../platform/floating.js';
 import { speak, stopSpeaking, isSpeaking, speechSupported, speechState, openSpeechSettings } from '../platform/speech.js';
 import { ensurePermission } from '../platform/notify.js';
 
@@ -805,7 +805,10 @@ export function mountCounter(app, ctx) {
     state.settings.autoMs = clampPace(ms);
     ctx.save();
     autoOn = true;
-    keepAwake(true);
+    // The screen no longer has to stay on: with it off, the phone goes on counting by itself
+    // (with the sound and vibration), so it does not use up the battery while you walk.
+    keepAwake(false);
+    readyAuto(session, progress(), state.settings, state.settings.autoMs);
     scheduleAuto();
     syncAuto();
     hint(t('c.autoHint', { s: secs(state.settings.autoMs) }));
@@ -818,6 +821,7 @@ export function mountCounter(app, ctx) {
     clearTimeout(autoTimer);
     autoTimer = null;
     keepAwake(false);
+    readyAuto(session, progress(), state.settings, 0);
     syncAuto();
     if (!was) return;
     if (silent) hint('');
@@ -1065,6 +1069,7 @@ export function mountCounter(app, ctx) {
   // «تلقائي» for the bubble: its pace while auto is on, and a way to stop it when the bubble finished the session.
   ctx.autoMs = () => (autoOn ? state.settings.autoMs : 0);
   ctx.stopAuto = () => stopAuto(true);
+  ctx.startAuto = (ms) => startAuto(ms);
   render();
   scene.update(view(progress()));
   // Finished last time and not started again: the scene stays finished (the man upright, daylight).
@@ -1078,10 +1083,11 @@ export function mountCounter(app, ctx) {
   refreshLock();
   document.addEventListener('visibilitychange', refreshFloat);
   document.addEventListener('visibilitychange', refreshLock);
-  // Auto waits while the app is hidden and goes on when it is back.
+  // While the app is hidden (screen off, another app) the phone counts by itself (FloatingPlugin starts it);
+  // the app's own auto waits and goes on when it is back.
   const onVisible = () => {
     if (!autoOn) return;
-    if (document.hidden) { clearTimeout(autoTimer); autoTimer = null; } else { keepAwake(true); scheduleAuto(); }
+    if (document.hidden) { clearTimeout(autoTimer); autoTimer = null; } else scheduleAuto();
   };
   document.addEventListener('visibilitychange', onVisible);
   syncAuto();
@@ -1091,6 +1097,7 @@ export function mountCounter(app, ctx) {
     ctx.onVoiceState = null;
     ctx.autoMs = null;
     ctx.stopAuto = null;
+    ctx.startAuto = null;
     stopAuto(true);
     clearTimeout(hintTimer);
     document.removeEventListener('visibilitychange', refreshFloat);

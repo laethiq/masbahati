@@ -105,3 +105,12 @@ export function startLock(session, progress, settings, autoMs = 0) {
 export function stopLock() {
   return Floating.lockStop().catch(() => {});
 }
+
+/**
+ * «تلقائي» is on (autoMs > 0) or off (0): the phone then goes on counting by itself when the screen goes off
+ * or the app is left (the lock-screen player comes up for it), and stops when the app is back.
+ */
+export function readyAuto(session, progress, settings, autoMs) {
+  if (!floatingSupported()) return Promise.resolve();
+  return Floating.autoReady({ ...payload(session, progress, settings, autoMs), volume: settings.volumeTap === true }).catch(() => {});
+}

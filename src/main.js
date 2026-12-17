@@ -215,7 +215,13 @@ if (Capacitor.isNativePlatform()) {
       ctx.save();
       voiceHooks.state('off');
     }
-    if (changed && ctx.screen === 'counter' && !document.querySelector('.backdrop')) ctx.go('counter');
+    if (changed && ctx.screen === 'counter' && !document.querySelector('.backdrop')) {
+      // The counter is drawn again with the taps made while away; «تلقائي» goes on as it was
+      // (0 when the session was finished meanwhile).
+      const pace = ctx.autoMs?.() || 0;
+      ctx.go('counter');
+      if (pace) ctx.startAuto?.(pace);
+    }
     scheduleAdhan(ctx.state);
   });
 }

@@ -124,6 +124,7 @@ public class FloatingService extends Service {
         trace(this, "stop");
         if (instance == this) instance = null;
         main.removeCallbacks(autoTick);
+        releaseWake();
         if (LockService.instance == null) TapSound.release();
         if (bubble != null && added) {
             try { wm.removeView(bubble); } catch (Exception ignored) { }
@@ -326,12 +327,37 @@ public class FloatingService extends Service {
     /** The next auto tap, a full beat from now (a tap by hand also starts the beat again, as in the app). */
     private void scheduleAuto() {
         main.removeCallbacks(autoTick);
-        if (autoMs > 0 && !appVisible && bubble != null) main.postDelayed(autoTick, autoMs);
+        if (autoMs > 0 && !appVisible && bubble != null) {
+            // Goes on with the screen off too (the phone would otherwise sleep between taps).
+            holdWake();
+            main.postDelayed(autoTick, autoMs);
+        } else {
+            releaseWake();
+        }
+    }
+
+    private android.os.PowerManager.WakeLock wake;
+
+    private void holdWake() {
+        try {
+            if (wake == null) {
+                android.os.PowerManager pm = (android.os.PowerManager) getSystemService(POWER_SERVICE);
+                wake = pm.newWakeLock(android.os.PowerManager.PARTIAL_WAKE_LOCK, "masbahati:bubble-auto");
+                wake.setReferenceCounted(false);
+            }
+            // Renewed at every tap; if something goes wrong it lets go by itself.
+            wake.acquire(Math.max(60_000L, autoMs * 4L));
+        } catch (Exception ignored) { }
+    }
+
+    private void releaseWake() {
+        try { if (wake != null && wake.isHeld()) wake.release(); } catch (Exception ignored) { }
     }
 
     /** Auto stops: the session is finished (as in the app). The app stops its own auto when it comes back. */
     private void stopAuto() {
         autoMs = 0;
+        releaseWake();
         main.removeCallbacks(autoTick);
         FloatingPlugin.prefs(this).edit().putInt("autoMs", 0).putBoolean("autoEnded", true).apply();
         render();
@@ -401,6 +427,7 @@ public class FloatingService extends Service {
             // Hidden while the app is open (the window stays, so the phone lets it come back).
             // The app counts by itself then (its own auto), not the bubble.
             main.removeCallbacks(autoTick);
+            releaseWake();
             bubble.setVisibility(View.GONE);
         }
     }

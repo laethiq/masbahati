@@ -43,6 +43,44 @@ public class FloatingPlugin extends Plugin {
     @Override
     public void load() {
         instance = this;
+        // A fresh start of the app: «تلقائي» is off until the app turns it on again.
+        if (FloatingService.instance == null && LockService.instance == null) {
+            prefs(getContext()).edit().putInt("autoMs", 0).putBoolean("lockByAuto", false).apply();
+        }
+    }
+
+    /**
+     * «تلقائي» turned on (autoMs > 0) or off in the app. While it is on, leaving the app or turning the
+     * screen off does not stop it: the phone goes on counting by itself (handleOnPause).
+     */
+    @PluginMethod
+    public void autoReady(PluginCall call) {
+        SharedPreferences p = prefs(getContext());
+        writeSettings(call);
+        if (p.getInt("pending", 0) == 0) writeSession(call, false);
+        p.edit().putBoolean("lockVolume", Boolean.TRUE.equals(call.getBoolean("volume", false))).apply();
+        if (LockService.instance != null) LockService.instance.refresh();
+        if (FloatingService.instance != null) FloatingService.instance.reload();
+        call.resolve();
+    }
+
+    /**
+     * The screen goes off (or another app comes up) while «تلقائي» is on and nothing else counts: the
+     * lock-screen player starts and counts on, with the sound and vibration, the screen off. Started here,
+     * while the app is still on screen, as phones allow it then.
+     */
+    private void startAutoAway() {
+        SharedPreferences p = prefs(getContext());
+        if (p.getInt("autoMs", 0) <= 0 || FloatingService.instance != null || LockService.instance != null) return;
+        p.edit().putBoolean("lockByAuto", true).putBoolean("autoEnded", false).apply();
+        Intent i = new Intent(getContext(), LockService.class);
+        try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) getContext().startForegroundService(i);
+            else getContext().startService(i);
+        } catch (Exception e) {
+            p.edit().putBoolean("lockByAuto", false).apply();
+            FloatingService.trace(getContext(), "auto with the screen off could not start: " + e);
+        }
     }
 
     @Override
@@ -168,10 +206,8 @@ public class FloatingPlugin extends Plugin {
     /** Gives the bubble and voice the app's latest progress (ignored while their taps are still waiting). */
     @PluginMethod
     public void sync(PluginCall call) {
-        if (FloatingService.instance == null && VoiceService.instance == null && LockService.instance == null) {
-            call.resolve();
-            return;
-        }
+        // Written even with nothing running yet: the counting that starts when the screen goes off
+        // (handleOnPause) may come up a moment before or after this, and must count from here.
         // Sound and auto always follow the app; the progress only when no taps are waiting.
         writeSettings(call);
         if (prefs(getContext()).getInt("pending", 0) == 0) {
@@ -434,11 +470,18 @@ public class FloatingPlugin extends Plugin {
         FloatingService.appVisible = true;
         if (FloatingService.instance != null) FloatingService.instance.setBubbleVisible(false);
         if (LockService.instance != null) LockService.instance.appShown(true);
+        // The app is back: the counting it started by itself when the screen went off stops; the app goes on.
+        SharedPreferences p = prefs(getContext());
+        if (p.getBoolean("lockByAuto", false)) {
+            p.edit().putBoolean("lockByAuto", false).apply();
+            getContext().stopService(new Intent(getContext(), LockService.class));
+        }
     }
 
     @Override
     protected void handleOnPause() {
         FloatingService.appVisible = false;
+        startAutoAway();
         if (LockService.instance != null) LockService.instance.appShown(false);
         if (FloatingService.instance != null) FloatingService.instance.setBubbleVisible(true);
         else if (!prefs(getContext()).getBoolean("closed", true)) FloatingService.trace(getContext(), "app hidden, bubble service not running");
