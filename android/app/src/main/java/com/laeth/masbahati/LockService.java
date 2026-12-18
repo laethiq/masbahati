@@ -81,8 +81,15 @@ public class LockService extends Service {
                 main.postDelayed(this, 150);
                 return;
             }
-            tapOnce();
+            tapOnce(true);
         }
+    };
+
+    // With the sound on, auto is heard through one steady stream (the screen off cuts short sounds),
+    // and each beat of it counts.
+    private final Metronome metro = new Metronome();
+    private final Runnable beat = () -> {
+        if (autoMs > 0 && !FloatingService.appVisible) tapOnce(false);
     };
 
     // «نطق الذكر»
@@ -103,8 +110,11 @@ public class LockService extends Service {
         applyVolumeButtons();
         updateSession();
         Notification n = build();
+        // It plays sound (the auto tasbih heard with the screen off), so it is also a media-playback service.
         if (Build.VERSION.SDK_INT >= 34) {
-            startForeground(NOTIFICATION_ID, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE);
+            startForeground(NOTIFICATION_ID, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE | ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK);
+        } else if (Build.VERSION.SDK_INT >= 29) {
+            startForeground(NOTIFICATION_ID, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK);
         } else {
             startForeground(NOTIFICATION_ID, n);
         }
@@ -118,7 +128,7 @@ public class LockService extends Service {
             stopSelf();
             return START_NOT_STICKY;
         }
-        if (ACTION_TAP.equals(a)) tapOnce();
+        if (ACTION_TAP.equals(a)) tapOnce(true);
         else refresh();
         return START_NOT_STICKY;
     }
@@ -127,6 +137,7 @@ public class LockService extends Service {
     public void onDestroy() {
         if (instance == this) instance = null;
         main.removeCallbacks(autoTick);
+        stopSound();
         releaseWake();
         if (tts != null) {
             try { tts.stop(); tts.shutdown(); } catch (Exception ignored) { }
@@ -156,6 +167,7 @@ public class LockService extends Service {
         main.post(() -> {
             if (visible) {
                 main.removeCallbacks(autoTick);
+                stopSound();
                 releaseWake();
             } else {
                 scheduleAuto();
@@ -163,14 +175,19 @@ public class LockService extends Service {
         });
     }
 
-    /** One tasbih: from the beads button, a volume button, a headset, or auto. */
+    /** One tasbih by hand: the beads button, a volume button, a headset. */
     private void tapOnce() {
+        tapOnce(true);
+    }
+
+    /** One tasbih. sound = play the tap sound here (false when the steady stream already carries it). */
+    private void tapOnce(boolean sound) {
         SharedPreferences p = FloatingPlugin.prefs(this);
         if (TasbihState.items(p).length() == 0) return;
         String said = TasbihState.currentText(this);
         boolean ends = TasbihState.nextTapEndsSession(p);
         boolean big = TasbihState.tap(this);
-        if (TasbihState.soundOn(this)) TapSound.play(this, TasbihState.tapSound(this));
+        if (sound && TasbihState.soundOn(this)) TapSound.play(this, TasbihState.tapSound(this));
         if (TasbihState.vibrateOn(this)) TasbihState.buzz(this, big);
         if (speakOn()) speak(said);
         if (FloatingService.instance != null) FloatingService.instance.reload();
@@ -192,14 +209,27 @@ public class LockService extends Service {
         scheduleAuto();
     }
 
-    /** The next auto tap, a full beat from now (a tap by hand also starts the beat again, as in the app). */
+    /**
+     * The next auto tap. With the sound on (and the dhikr not spoken), the steady stream keeps the beat and
+     * counts; otherwise a timer does, a full beat from now (a tap by hand starts the beat again, as in the app).
+     */
     private void scheduleAuto() {
         main.removeCallbacks(autoTick);
         if (autoMs <= 0 || FloatingService.appVisible) {
+            stopSound();
             releaseWake();
             return;
         }
         holdWake();
+        if (TasbihState.soundOn(this) && !speakOn()) {
+            String kind = TasbihState.tapSound(this);
+            if (!metro.playing(kind, autoMs)) {
+                takeFocus();
+                metro.start(kind, autoMs, main, beat);
+            }
+            if (metro.running()) return;
+        }
+        stopSound();
         main.postDelayed(autoTick, autoMs);
     }
 
@@ -207,6 +237,7 @@ public class LockService extends Service {
     private void stopAuto() {
         autoMs = 0;
         main.removeCallbacks(autoTick);
+        stopSound();
         releaseWake();
         FloatingPlugin.prefs(this).edit().putInt("autoMs", 0).putBoolean("autoEnded", true).apply();
     }
@@ -225,6 +256,31 @@ public class LockService extends Service {
 
     private void releaseWake() {
         try { if (wake != null && wake.isHeld()) wake.release(); } catch (Exception ignored) { }
+    }
+
+    // The phone's sound for the steady stream: asked for politely (other sound only gets quieter).
+    private android.media.AudioFocusRequest focus;
+
+    private void takeFocus() {
+        try {
+            if (focus == null) {
+                focus = new android.media.AudioFocusRequest.Builder(android.media.AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK)
+                    .setAudioAttributes(new AudioAttributes.Builder()
+                        .setUsage(AudioAttributes.USAGE_MEDIA)
+                        .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)
+                        .build())
+                    .setWillPauseWhenDucked(false)
+                    .build();
+            }
+            ((android.media.AudioManager) getSystemService(AUDIO_SERVICE)).requestAudioFocus(focus);
+        } catch (Exception ignored) { }
+    }
+
+    private void stopSound() {
+        metro.stop();
+        try {
+            if (focus != null) ((android.media.AudioManager) getSystemService(AUDIO_SERVICE)).abandonAudioFocusRequest(focus);
+        } catch (Exception ignored) { }
     }
 
     // ---------- «نطق الذكر» ----------

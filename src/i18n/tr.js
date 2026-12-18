@@ -14,7 +14,7 @@ export default {
   'c.floatTitle': 'Yüzen tesbih',
   'c.floatMsg': 'Gezinirken, izlerken ya da Kur’an dinlerken tesbih çekmek için Masbahati’ye «Diğer uygulamaların üzerinde göster» izni verin, sonra geri dönüp «Yüzen»e dokunun.',
   'c.openSettings': 'Ayarları aç',
-  'c.autoHint': 'Otomatik: her {s} saniyede bir tesbih', 'c.autoStopped': 'Otomatik sayım durdu',
+  'c.autoHint': 'Otomatik: her {s} saniyede bir tesbih', 'c.awayTaps': "Uygulamanın dışındayken {n} tesbih sayıldı", 'c.autoStopped': 'Otomatik sayım durdu',
   'c.learnHint': 'Zikri söyleyin ve her birinden sonra dokunun ({n} kez)', 'c.learnProgress': 'Söyleyin ve her birinden sonra dokunun · {i} / {n}',
   'c.autoTitle': 'Otomatik sayım', 'c.autoStop': 'Otomatiği durdur',
   'c.autoNote': 'Siz zikrederken sabit bir hızla sizin için sayar; istediğiniz an kendiniz de dokunabilirsiniz.',

@@ -14,7 +14,7 @@ export default {
   'c.floatTitle': 'Floating tasbih',
   'c.floatMsg': 'To count while you browse, watch or listen to the Quran, allow «Display over other apps» for Masbahati, then come back and tap «Float».',
   'c.openSettings': 'Open settings',
-  'c.autoHint': 'Auto: one tasbih every {s} seconds', 'c.autoStopped': 'Automatic counting stopped',
+  'c.autoHint': 'Auto: one tasbih every {s} seconds', 'c.awayTaps': "{n} tasbih counted while you were away", 'c.autoStopped': 'Automatic counting stopped',
   'c.learnHint': 'Say the dhikr and tap after each one ({n} times)', 'c.learnProgress': 'Say it and tap after each one · {i} of {n}',
   'c.autoTitle': 'Automatic counting', 'c.autoStop': 'Stop automatic counting',
   'c.autoNote': 'It counts for you at a steady pace while you recite, and you can still tap yourself at any time.',

@@ -42,7 +42,7 @@
         <service
             android:name=".LockService"
             android:exported="false"
-            android:foregroundServiceType="specialUse">
+            android:foregroundServiceType="specialUse|mediaPlayback">
             <property
                 android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
                 android:value="Tasbih counter on the lock screen, counted with its notification buttons or the volume buttons" />

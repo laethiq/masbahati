@@ -14,7 +14,7 @@ export default {
   'c.floatTitle': 'Tasbih flottant',
   'c.floatMsg': 'Pour compter en naviguant, en regardant ou en écoutant le Coran, autorisez « Afficher par-dessus les autres applis » pour Masbahati, puis revenez et touchez « Flottant ».',
   'c.openSettings': 'Ouvrir les réglages',
-  'c.autoHint': 'Auto : un tasbih toutes les {s} secondes', 'c.autoStopped': 'Comptage automatique arrêté',
+  'c.autoHint': 'Auto : un tasbih toutes les {s} secondes', 'c.awayTaps': "{n} tasbih comptés pendant votre absence", 'c.autoStopped': 'Comptage automatique arrêté',
   'c.learnHint': 'Dites le dhikr et touchez après chacun ({n} fois)', 'c.learnProgress': 'Dites-le et touchez après chacun · {i} sur {n}',
   'c.autoTitle': 'Comptage automatique', 'c.autoStop': 'Arrêter l’auto',
   'c.autoNote': 'Il compte pour vous à un rythme régulier pendant que vous récitez, et vous pouvez toujours toucher vous-même.',

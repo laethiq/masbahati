@@ -46,7 +46,7 @@ final class TapSound {
         loaded.clear();
     }
 
-    private static String norm(String kind) {
+    static String norm(String kind) {
         if (kind == null) return "wood";
         switch (kind) {
             case "wood2": case "woodwater": case "drop": case "click": case "soft": return kind;

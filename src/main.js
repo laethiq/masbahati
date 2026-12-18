@@ -29,7 +29,8 @@ import { mountOccasions } from './ui/occasions.js';
 import { applyFont } from './ui/fonts.js';
 import { scheduleAdhan } from './platform/adhan.js';
 import { applyTheme } from './ui/theme.js';
-import { setLang } from './i18n/index.js';
+import { setLang, t } from './i18n/index.js';
+import { toast } from './ui/dom.js';
 import { setAwake } from './platform/awake.js';
 
 const SCREENS = {
@@ -137,10 +138,11 @@ async function applyFloatingTaps() {
   const r = await consumeFloating();
   // The bubble finished the session counting by itself: the app's «تلقائي» stops too (as at the end in the app).
   if (r?.autoEnded) ctx.stopAuto?.();
-  if (!r || !r.taps) return false;
+  if (!r || !r.taps) return 0;
   const changed = applyTaps(r.sessionId, r.taps);
   if (changed) flush();
-  return changed;
+  // How many were counted while away (the screen off, the bubble, the lock screen), to show it.
+  return changed ? r.taps : 0;
 }
 
 // ---------- «صوتي»: counting by voice ----------
@@ -222,6 +224,7 @@ if (Capacitor.isNativePlatform()) {
       ctx.go('counter');
       if (pace) ctx.startAuto?.(pace);
     }
+    if (changed) toast(t('c.awayTaps', { n: changed }));
     scheduleAdhan(ctx.state);
   });
 }
