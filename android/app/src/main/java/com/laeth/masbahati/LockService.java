@@ -49,6 +49,12 @@ import java.util.Locale;
  * screen off. When the app was counting by itself («تلقائي»), it goes on here with the screen locked,
  * with the app's sound, vibration and «نطق الذكر» as the person set them.
  * Counts go to TasbihState (same as the bubble), and the app takes them when it comes back.
+ *
+ * With the app away (the screen off), it keeps itself going for as long as it runs: a partial wake lock,
+ * and a steady stream of silence under everything, so the phone sees it playing like a music player.
+ * Without these, phones put it to sleep a little after the screen goes off: the sound stops and the
+ * volume buttons go back to the phone's own volume. If the phone still stops it, it is started again
+ * (START_STICKY), and the app asks once to be left out of battery saving (FloatingPlugin).
  */
 public class LockService extends Service {
 
@@ -64,6 +70,7 @@ public class LockService extends Service {
     private final Handler main = new Handler(Looper.getMainLooper());
     private MediaSession session;
     private boolean remoteVolume;
+    private boolean failed; // could not become a foreground service: it only stops
 
     // The big picture: drawn again only when the dhikr changes.
     private String artText;
@@ -72,6 +79,16 @@ public class LockService extends Service {
     // «تلقائي» with the screen locked (0 = off). A partial wake lock keeps it going with the screen off.
     private int autoMs;
     private PowerManager.WakeLock wake;
+    // The wake lock is taken for a while and renewed before it runs out, so it is never left held by mistake.
+    private static final long WAKE_MS = 10 * 60_000L;
+    private final Runnable renewWake = new Runnable() {
+        @Override
+        public void run() {
+            if (FloatingService.appVisible) return;
+            holdWake();
+            keepAwake();
+        }
+    };
     private final Runnable autoTick = new Runnable() {
         @Override
         public void run() {
@@ -105,38 +122,52 @@ public class LockService extends Service {
     public void onCreate() {
         super.onCreate();
         instance = this;
+        // Started again by the phone after it stopped the app: the app is not on screen.
+        if (FloatingPlugin.instance == null) FloatingService.appVisible = false;
         createChannel();
         createSession();
         applyVolumeButtons();
         updateSession();
         Notification n = build();
         // It plays sound (the auto tasbih heard with the screen off), so it is also a media-playback service.
-        if (Build.VERSION.SDK_INT >= 34) {
-            startForeground(NOTIFICATION_ID, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE | ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK);
-        } else if (Build.VERSION.SDK_INT >= 29) {
-            startForeground(NOTIFICATION_ID, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK);
-        } else {
-            startForeground(NOTIFICATION_ID, n);
+        try {
+            if (Build.VERSION.SDK_INT >= 34) {
+                startForeground(NOTIFICATION_ID, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE | ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK);
+            } else if (Build.VERSION.SDK_INT >= 29) {
+                startForeground(NOTIFICATION_ID, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK);
+            } else {
+                startForeground(NOTIFICATION_ID, n);
+            }
+        } catch (Exception e) {
+            // The phone did not allow it now (started again from the background): leave it for next time.
+            FloatingService.trace(this, "lock service could not start: " + e);
+            failed = true;
+            stopSelf();
+            return;
         }
         applyAuto();
+        keepAwake();
     }
 
     @Override
     public int onStartCommand(Intent intent, int flags, int startId) {
         String a = intent == null ? null : intent.getAction();
+        if (failed) return START_NOT_STICKY;
         if (ACTION_STOP.equals(a)) {
             stopSelf();
             return START_NOT_STICKY;
         }
         if (ACTION_TAP.equals(a)) tapOnce(true);
         else refresh();
-        return START_NOT_STICKY;
+        // If the phone stops it to save memory or battery, it is started again (with no intent).
+        return START_STICKY;
     }
 
     @Override
     public void onDestroy() {
         if (instance == this) instance = null;
         main.removeCallbacks(autoTick);
+        main.removeCallbacks(renewWake);
         stopSound();
         releaseWake();
         if (tts != null) {
@@ -159,6 +190,7 @@ public class LockService extends Service {
         }
         applyVolumeButtons();
         applyAuto();
+        keepAwake();
         update();
     }
 
@@ -167,6 +199,7 @@ public class LockService extends Service {
         main.post(() -> {
             if (visible) {
                 main.removeCallbacks(autoTick);
+                main.removeCallbacks(renewWake);
                 stopSound();
                 releaseWake();
             } else {
@@ -215,13 +248,14 @@ public class LockService extends Service {
      */
     private void scheduleAuto() {
         main.removeCallbacks(autoTick);
-        if (autoMs <= 0 || FloatingService.appVisible) {
+        if (FloatingService.appVisible) {
+            main.removeCallbacks(renewWake);
             stopSound();
             releaseWake();
             return;
         }
         holdWake();
-        if (TasbihState.soundOn(this) && !speakOn()) {
+        if (autoMs > 0 && TasbihState.soundOn(this) && !speakOn()) {
             String kind = TasbihState.tapSound(this);
             if (!metro.playing(kind, autoMs)) {
                 takeFocus();
@@ -229,16 +263,36 @@ public class LockService extends Service {
             }
             if (metro.running()) return;
         }
+        playSilence();
+        if (autoMs > 0) main.postDelayed(autoTick, autoMs);
+    }
+
+    /**
+     * The app is away: stay awake and keep the silent stream (or the auto beat) playing, whether or not
+     * «تلقائي» is on, so the volume buttons, the notification's buttons and their sound go on working.
+     */
+    private void keepAwake() {
+        if (FloatingService.appVisible) return;
+        if (session != null && !session.isActive()) {
+            try { session.setActive(true); } catch (Exception ignored) { }
+        }
+        if (!metro.running()) scheduleAuto();
+        else holdWake();
+    }
+
+    /** Silence under everything (no audio focus asked: other sound goes on as it was). */
+    private void playSilence() {
+        if (metro.silent()) return;
         stopSound();
-        main.postDelayed(autoTick, autoMs);
+        metro.startSilent();
     }
 
     /** The session is finished: auto stops (as in the app), and the app stops its own when it comes back. */
     private void stopAuto() {
         autoMs = 0;
         main.removeCallbacks(autoTick);
-        stopSound();
-        releaseWake();
+        // The lock-screen player stays: back to silence, so the volume buttons keep working.
+        scheduleAuto();
         FloatingPlugin.prefs(this).edit().putInt("autoMs", 0).putBoolean("autoEnded", true).apply();
     }
 
@@ -249,8 +303,10 @@ public class LockService extends Service {
                 wake = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "masbahati:auto");
                 wake.setReferenceCounted(false);
             }
-            // Renewed at every tap; if something goes wrong it lets go by itself.
-            wake.acquire(Math.max(60_000L, autoMs * 4L));
+            // Renewed before it runs out; if something goes wrong it lets go by itself.
+            wake.acquire(Math.max(WAKE_MS, autoMs * 4L));
+            main.removeCallbacks(renewWake);
+            main.postDelayed(renewWake, WAKE_MS / 2);
         } catch (Exception ignored) { }
     }
 

@@ -30,16 +30,33 @@ final class Metronome {
         return running && ms == this.ms && kind.equals(this.kind);
     }
 
-    void start(String kind, int ms, Handler handler, Runnable onBeat) {
-        stop();
-        this.kind = kind;
-        this.ms = ms;
-        float[] f = TapSound.render(TapSound.norm(kind));
-        short[] click = new short[f.length];
-        for (int i = 0; i < f.length; i++) click[i] = (short) Math.round(Math.max(-1f, Math.min(1f, f[i])) * 32767);
-        int beat = Math.max(click.length + SR / 50, Math.round(ms * (SR / 1000f)));
-        short[] silence = new short[beat - click.length];
+    /** Playing silence only (see startSilent). */
+    boolean silent() {
+        return running && kind == null;
+    }
 
+    /**
+     * A steady stream of silence, nothing heard. While it plays the phone treats the app as playing sound:
+     * it does not put it to sleep with the screen off, the volume buttons keep coming to its media session,
+     * and a tap sound played over it is heard in full.
+     */
+    void startSilent() {
+        stop();
+        kind = null;
+        ms = 0;
+        if (!open()) return;
+        running = true;
+        final AudioTrack t = track;
+        final short[] silence = new short[SR / 10];
+        thread = new Thread(() -> {
+            while (running) {
+                if (t.write(silence, 0, silence.length) < 0) break;
+            }
+        }, "masbahati-silence");
+        thread.start();
+    }
+
+    private boolean open() {
         int min = AudioTrack.getMinBufferSize(SR, AudioFormat.CHANNEL_OUT_MONO, AudioFormat.ENCODING_PCM_16BIT);
         try {
             track = new AudioTrack.Builder()
@@ -56,10 +73,25 @@ final class Metronome {
                 .setTransferMode(AudioTrack.MODE_STREAM)
                 .build();
             track.play();
+            return true;
         } catch (Exception e) {
+            if (track != null) { try { track.release(); } catch (Exception ignored) { } }
             track = null;
-            return;
+            return false;
         }
+    }
+
+    void start(String kind, int ms, Handler handler, Runnable onBeat) {
+        stop();
+        this.kind = kind;
+        this.ms = ms;
+        float[] f = TapSound.render(TapSound.norm(kind));
+        short[] click = new short[f.length];
+        for (int i = 0; i < f.length; i++) click[i] = (short) Math.round(Math.max(-1f, Math.min(1f, f[i])) * 32767);
+        int beat = Math.max(click.length + SR / 50, Math.round(ms * (SR / 1000f)));
+        short[] silence = new short[beat - click.length];
+
+        if (!open()) return;
         running = true;
         final AudioTrack t = track;
         thread = new Thread(() -> {

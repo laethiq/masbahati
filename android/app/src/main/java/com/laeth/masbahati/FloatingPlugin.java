@@ -6,6 +6,7 @@ import android.content.Intent;
 import android.content.SharedPreferences;
 import android.net.Uri;
 import android.os.Build;
+import android.os.PowerManager;
 import android.provider.Settings;
 import android.speech.SpeechRecognizer;
 import android.speech.tts.TextToSpeech;
@@ -61,7 +62,29 @@ public class FloatingPlugin extends Plugin {
         p.edit().putBoolean("lockVolume", Boolean.TRUE.equals(call.getBoolean("volume", false))).apply();
         if (LockService.instance != null) LockService.instance.refresh();
         if (FloatingService.instance != null) FloatingService.instance.reload();
+        // «تلقائي» goes on with the screen off: the phone should not stop it to save battery.
+        if (p.getInt("autoMs", 0) > 0) askBatteryExemption();
         call.resolve();
+    }
+
+    private static boolean batteryAsked;
+
+    /**
+     * Asks once each time the app is opened (and only if not already allowed) to leave the app out of
+     * battery saving, so the phone does not stop the tasbih a while after the screen goes off.
+     */
+    private void askBatteryExemption() {
+        if (batteryAsked || Build.VERSION.SDK_INT < Build.VERSION_CODES.M) return;
+        try {
+            PowerManager pm = (PowerManager) getContext().getSystemService(Context.POWER_SERVICE);
+            if (pm == null || pm.isIgnoringBatteryOptimizations(getContext().getPackageName())) return;
+            batteryAsked = true;
+            Intent i = new Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.parse("package:" + getContext().getPackageName()));
+            if (getActivity() != null) getActivity().startActivity(i);
+            else getContext().startActivity(i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+        } catch (Exception e) {
+            FloatingService.trace(getContext(), "battery exemption not asked: " + e);
+        }
     }
 
     /**
@@ -302,6 +325,7 @@ public class FloatingPlugin extends Plugin {
                 return;
             }
         }
+        askBatteryExemption();
         call.resolve();
     }
 
