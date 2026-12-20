@@ -124,6 +124,7 @@ public class FloatingService extends Service {
         trace(this, "stop");
         if (instance == this) instance = null;
         main.removeCallbacks(autoTick);
+        stream.stop();
         releaseWake();
         if (LockService.instance == null) TapSound.release();
         if (bubble != null && added) {
@@ -330,11 +331,17 @@ public class FloatingService extends Service {
         if (autoMs > 0 && !appVisible && bubble != null) {
             // Goes on with the screen off too (the phone would otherwise sleep between taps).
             holdWake();
+            // Its sounds go through one steady stream: short ones are cut off with the screen off.
+            if (TasbihState.soundOn(this) && LockService.instance == null) stream.start(TasbihState.tapSound(this), 0, main, () -> { });
+            else stream.stop();
             main.postDelayed(autoTick, autoMs);
         } else {
+            stream.stop();
             releaseWake();
         }
     }
+
+    private final TapStream stream = new TapStream();
 
     private android.os.PowerManager.WakeLock wake;
 
@@ -357,8 +364,7 @@ public class FloatingService extends Service {
     /** Auto stops: the session is finished (as in the app). The app stops its own auto when it comes back. */
     private void stopAuto() {
         autoMs = 0;
-        releaseWake();
-        main.removeCallbacks(autoTick);
+        scheduleAuto();
         FloatingPlugin.prefs(this).edit().putInt("autoMs", 0).putBoolean("autoEnded", true).apply();
         render();
     }
@@ -427,6 +433,7 @@ public class FloatingService extends Service {
             // Hidden while the app is open (the window stays, so the phone lets it come back).
             // The app counts by itself then (its own auto), not the bubble.
             main.removeCallbacks(autoTick);
+            stream.stop();
             releaseWake();
             bubble.setVisibility(View.GONE);
         }
@@ -454,7 +461,10 @@ public class FloatingService extends Service {
         boolean ends = TasbihState.nextTapEndsSession(FloatingPlugin.prefs(this));
         boolean big = TasbihState.tap(this);
         reload();
-        if (TasbihState.soundOn(this)) TapSound.play(this, TasbihState.tapSound(this));
+        if (TasbihState.soundOn(this)) {
+            if (stream.running()) stream.tap();
+            else TapSound.play(this, TasbihState.tapSound(this));
+        }
         if (TasbihState.vibrateOn(this)) TasbihState.buzz(this, big);
         if (LockService.instance != null) LockService.instance.refresh();
         if (autoMs > 0) {
