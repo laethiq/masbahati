@@ -6,37 +6,41 @@ import android.media.AudioTrack;
 import android.os.Handler;
 import android.os.Process;
 
+import java.util.Objects;
+
 /**
  * The tasbih heard with the screen off: one steady audio stream (like a music app), silent but for the tap
  * sound at each beat of «تلقائي» and at each tap by hand. Phones keep a playing stream going with the screen
  * off, where a short sound played now and then is cut off; and many send the volume buttons to an app with the
  * screen off only while it is playing.
  * Each beat calls onBeat (on the given handler) as its sound starts, so the count follows the sound.
+ * The words of «ذكّرني بالذكر الجاي» are said in it too, and the beat waits for them.
  */
 final class TapStream {
 
-    private static final int SR = 44100;
+    static final int SR = 44100;
 
     private TapMixer mixer = new TapMixer();
     private Player player;
     private String kind;
     private int ms = -1;
+    private TapMixer saying; // what carries the words being said
 
     boolean running() {
         return player != null && player.on;
     }
 
-    /** Plays (or goes on playing) with this tap sound. ms = the beat, 0 = only taps by hand. */
+    /** Plays (or goes on playing) with this tap sound (null = silent). ms = the beat, 0 = only taps by hand. */
     void start(String kind, int ms, Handler handler, Runnable onBeat) {
         boolean fresh = !running();
-        if (fresh || !kind.equals(this.kind) || ms != this.ms) {
+        if (fresh || !Objects.equals(kind, this.kind) || ms != this.ms) {
             if (fresh) mixer = new TapMixer(); // the old one may still be finishing its last sound
-            mixer.set(click(kind), Math.round(ms * (SR / 1000f)));
+            mixer.set(kind == null ? new short[0] : pcm(TapSound.render(TapSound.norm(kind))), Math.round(ms * (SR / 1000f)));
             this.kind = kind;
             this.ms = ms;
         }
         if (fresh) {
-            player = new Player(mixer, handler, onBeat);
+            player = new Player(mixer, handler, onBeat, true);
             player.start();
         }
     }
@@ -45,14 +49,37 @@ final class TapStream {
         mixer.tap();
     }
 
-    /** Stops after the sound being heard has finished. */
+    /** Says these words once (sound at SR). With the stream not running, one runs just until they end. */
+    void say(short[] words) {
+        hush();
+        saying = running() ? mixer : new TapMixer();
+        saying.say(words);
+        if (!running()) new Player(saying, null, null, false).start();
+    }
+
+    /** Whether the words are still being said: a busy phone may take longer over them than they are long. */
+    boolean speaking() {
+        return saying != null && saying.speaking();
+    }
+
+    /** The words come in a moment: the beat waits for them. */
+    void waitForWords() {
+        if (running()) mixer.waitForWords();
+    }
+
+    /** Stops the words at once. */
+    void hush() {
+        if (saying != null) saying.hush();
+        saying = null;
+    }
+
+    /** Stops after the sound being heard (and the words being said) have finished. */
     void stop() {
         if (player != null) player.on = false;
         player = null;
     }
 
-    private static short[] click(String kind) {
-        float[] f = TapSound.render(TapSound.norm(kind));
+    static short[] pcm(float[] f) {
         short[] s = new short[f.length];
         for (int i = 0; i < f.length; i++) s[i] = (short) Math.round(Math.max(-1f, Math.min(1f, f[i])) * 32767);
         return s;
@@ -62,13 +89,15 @@ final class TapStream {
         private static final int CHUNK = SR / 100;
         private static final int BUFFER = SR * 12 / 100; // samples: short enough that a tap is heard at once
 
-        volatile boolean on = true;
+        volatile boolean on;
         private final TapMixer mixer;
         private final Handler handler;
         private final Runnable onBeat;
 
-        Player(TapMixer mixer, Handler handler, Runnable onBeat) {
+        /** on = false: only plays what is already in the mixer, to its end. */
+        Player(TapMixer mixer, Handler handler, Runnable onBeat, boolean on) {
             super("masbahati-sound");
+            this.on = on;
             this.mixer = mixer;
             this.handler = handler;
             this.onBeat = onBeat;
@@ -97,18 +126,22 @@ final class TapStream {
                         sleep(10);
                     }
                 }
-                // The last sound is heard to its end.
-                for (int i = 0; t != null && i < 60 && mixer.sounding(); i++) {
+                // The last sound, and the words being said, are heard to their end.
+                mixer.lastSounds();
+                if (t == null && mixer.sounding()) t = open();
+                while (t != null && mixer.sounding()) {
                     mixer.fill(chunk);
                     if (t.write(chunk, 0, CHUNK) < 0) break;
                 }
-                if (t != null) {
-                    t.stop();
-                    sleep(BUFFER * 1000L / SR);
+                // Silence behind them, until none of them is left waiting in the phone's buffer.
+                for (int left = t == null ? 0 : t.getBufferSizeInFrames(); left > 0; left -= CHUNK) {
+                    mixer.fill(chunk);
+                    if (t.write(chunk, 0, CHUNK) < 0) break;
                 }
             } catch (Exception ignored) {
             } finally {
                 on = false;
+                mixer.hush(); // nothing more is heard from it (see speaking())
                 if (t != null) t.release();
             }
         }

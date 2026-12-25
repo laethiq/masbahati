@@ -47,12 +47,15 @@ import java.util.Locale;
  * Its big picture is the whole dhikr written out (read at ease, not a line running past); the beads button
  * counts one, ■ stops. With «أزرار الصوت» on, each press of a volume button is one tasbih, also with the
  * screen off. When the app was counting by itself («تلقائي»), it goes on here with the screen locked,
- * with the app's sound, vibration and «نطق الذكر» as the person set them.
+ * with the app's sound, vibration, «نطق الذكر» and «ذكّرني بالذكر الجاي» as the person set them.
+ * «بالخلفية» in the app starts it together with auto; it then goes away when the session is finished.
  * Counts go to TasbihState (same as the bubble), and the app takes them when it comes back.
  */
 public class LockService extends Service {
 
     static LockService instance;
+    /** Asked to start, and not up yet. */
+    static volatile boolean starting;
 
     private static final String CHANNEL = "lock_tasbih";
     private static final int NOTIFICATION_ID = 7303;
@@ -106,6 +109,20 @@ public class LockService extends Service {
     private TextToSpeech tts;
     private boolean ttsOk;
 
+    // «ذكّرني بالذكر الجاي»: the next dhikr, said once.
+    private NextVoice next;
+    // «بالخلفية»: the session is finished, and the player goes away once the last words have been said.
+    private boolean leaving;
+    private final Runnable leave = new Runnable() {
+        @Override
+        public void run() {
+            if (!leaving) return;
+            if (next.busy() || (tts != null && tts.isSpeaking())) main.postDelayed(this, 200);
+            else stopSelf();
+        }
+    };
+    private SoundFocus focus;
+
     @Override
     public IBinder onBind(Intent intent) {
         return null;
@@ -115,6 +132,9 @@ public class LockService extends Service {
     public void onCreate() {
         super.onCreate();
         instance = this;
+        starting = false;
+        focus = new SoundFocus(this, AudioAttributes.CONTENT_TYPE_MUSIC);
+        next = new NextVoice(this, stream, () -> { });
         createChannel();
         createSession();
         applyVolumeButtons();
@@ -133,13 +153,14 @@ public class LockService extends Service {
         if (TasbihState.soundOn(this)) TapSound.preload(this, TasbihState.tapSound(this));
         applyAuto();
         keepSound();
+        next.prepare();
     }
 
     @Override
     public int onStartCommand(Intent intent, int flags, int startId) {
         String a = intent == null ? null : intent.getAction();
         if (ACTION_STOP.equals(a)) {
-            stopSelf();
+            stopByHand();
             return START_NOT_STICKY;
         }
         if (ACTION_TAP.equals(a)) tapOnce(true);
@@ -150,8 +171,8 @@ public class LockService extends Service {
     @Override
     public void onDestroy() {
         if (instance == this) instance = null;
-        main.removeCallbacks(autoTick);
-        main.removeCallbacks(rest);
+        main.removeCallbacksAndMessages(null);
+        next.release();
         stopSound();
         releaseWake();
         if (tts != null) {
@@ -164,6 +185,8 @@ public class LockService extends Service {
             session = null;
         }
         super.onDestroy();
+        // An update that came between the stop and now has put the player up again, with nothing behind it.
+        ((NotificationManager) getSystemService(NOTIFICATION_SERVICE)).cancel(NOTIFICATION_ID);
     }
 
     /** New session or settings from the app (called from the plugin's thread too). */
@@ -172,15 +195,18 @@ public class LockService extends Service {
             main.post(this::refresh);
             return;
         }
+        if (instance != this) return; // stopped meanwhile
         applyVolumeButtons();
         applyAuto();
         keepSound();
+        next.prepare();
         update();
     }
 
     /** The app came to the front (it counts by itself then) or went away (auto goes on here). */
     void appShown(boolean visible) {
         main.post(() -> {
+            if (instance != this) return; // stopped meanwhile
             awake();
             scheduleAuto();
         });
@@ -197,17 +223,17 @@ public class LockService extends Service {
         if (TasbihState.items(p).length() == 0) return;
         String said = TasbihState.currentText(this);
         boolean ends = TasbihState.nextTapEndsSession(p);
+        String after = TasbihState.nextTapEndsDhikr(p) ? TasbihState.sayAfter(p) : null;
         boolean big = TasbihState.tap(this);
         awake();
         if (sound) {
             keepSound();
-            if (TasbihState.soundOn(this)) {
-                if (stream.running()) stream.tap();
-                else TapSound.play(this, TasbihState.tapSound(this));
-            }
+            if (stream.running()) stream.tap(); // silent with «الصوت» off, and starts the beat again
+            else if (TasbihState.soundOn(this)) TapSound.play(this, TasbihState.tapSound(this));
         }
         if (TasbihState.vibrateOn(this)) TasbihState.buzz(this, big);
         if (speakOn()) speak(said);
+        else if (after != null && NextVoice.on(this)) next.say(after);
         if (FloatingService.instance != null) FloatingService.instance.reload();
         update();
         if (autoMs > 0) {
@@ -223,13 +249,14 @@ public class LockService extends Service {
         if (ms > 0 && ms < 300) ms = 300;
         if (ms == autoMs) return;
         autoMs = ms;
+        if (autoMs > 0) leaving = false;
         if (autoMs > 0 && speakOn()) ensureTts();
         scheduleAuto();
     }
 
     /**
-     * The next auto tap. With the sound on (and the dhikr not spoken), the steady stream keeps the beat and
-     * counts; otherwise a timer does, a full beat from now (a tap by hand starts the beat again, as in the app).
+     * The next auto tap. The steady stream keeps the beat and counts when it is playing anyway (see
+     * streamCounts); otherwise a timer does, a full beat from now (a tap by hand starts the beat again, as in the app).
      */
     private void scheduleAuto() {
         main.removeCallbacks(autoTick);
@@ -237,9 +264,12 @@ public class LockService extends Service {
         if (autoMs > 0 && !FloatingService.appVisible && !streamCounts()) main.postDelayed(autoTick, autoMs);
     }
 
-    /** The steady stream keeps the beat of auto (with the sound on, and the dhikr not spoken). */
+    /**
+     * The steady stream keeps the beat of auto: for the tap sound, and (silent if that is off) for the next
+     * dhikr to be heard. Not when the dhikr is spoken at every tasbih: that takes its own time.
+     */
     private boolean streamCounts() {
-        return autoMs > 0 && TasbihState.soundOn(this) && !speakOn();
+        return autoMs > 0 && !speakOn() && (TasbihState.soundOn(this) || NextVoice.on(this));
     }
 
     /**
@@ -249,11 +279,12 @@ public class LockService extends Service {
     private void keepSound() {
         boolean away = !FloatingService.appVisible;
         boolean buttons = remoteVolume && !resting;
-        if (away && (buttons || (autoMs > 0 && TasbihState.soundOn(this)))) {
-            // Other sound gets quieter only for auto, not for the silent wait for a button.
-            if (!streamCounts()) dropFocus();
-            else if (!focused) takeFocus();
-            stream.start(TasbihState.tapSound(this), streamCounts() ? autoMs : 0, main, beat);
+        boolean sound = TasbihState.soundOn(this);
+        if (away && (buttons || streamCounts() || (autoMs > 0 && sound))) {
+            // Other sound gets quieter only for auto's own sound, not for the silent wait for a button.
+            if (streamCounts() && sound) focus.take();
+            else focus.drop();
+            stream.start(sound ? TasbihState.tapSound(this) : null, streamCounts() ? autoMs : 0, main, beat);
         } else {
             stopSound();
         }
@@ -272,7 +303,23 @@ public class LockService extends Service {
     private void stopAuto() {
         autoMs = 0;
         scheduleAuto();
-        FloatingPlugin.prefs(this).edit().putInt("autoMs", 0).putBoolean("autoEnded", true).apply();
+        SharedPreferences p = FloatingPlugin.prefs(this);
+        p.edit().putInt("autoMs", 0).putBoolean("autoEnded", true).apply();
+        if (p.getBoolean("lockOnce", false)) {
+            leaving = true;
+            holdWake();
+            main.postDelayed(leave, 600); // the last words have begun by then
+        }
+    }
+
+    /** ✕ was pressed: auto stops with the player, in the app too (at once, or when it is back). */
+    private void stopByHand() {
+        SharedPreferences.Editor e = FloatingPlugin.prefs(this).edit().putInt("autoMs", 0);
+        if (!FloatingService.appVisible) e.putBoolean("autoEnded", true);
+        else if (FloatingPlugin.instance != null) FloatingPlugin.instance.emitLockStopped();
+        e.apply();
+        if (FloatingService.instance != null) FloatingService.instance.reload();
+        stopSelf();
     }
 
     private void holdWake() {
@@ -291,37 +338,9 @@ public class LockService extends Service {
         try { if (wake != null && wake.isHeld()) wake.release(); } catch (Exception ignored) { }
     }
 
-    // The phone's sound for the steady stream: asked for politely (other sound only gets quieter).
-    private android.media.AudioFocusRequest focus;
-    private boolean focused;
-
-    private void takeFocus() {
-        try {
-            if (focus == null) {
-                focus = new android.media.AudioFocusRequest.Builder(android.media.AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK)
-                    .setAudioAttributes(new AudioAttributes.Builder()
-                        .setUsage(AudioAttributes.USAGE_MEDIA)
-                        .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)
-                        .build())
-                    .setWillPauseWhenDucked(false)
-                    .build();
-            }
-            ((android.media.AudioManager) getSystemService(AUDIO_SERVICE)).requestAudioFocus(focus);
-            focused = true;
-        } catch (Exception ignored) { }
-    }
-
     private void stopSound() {
         stream.stop();
-        dropFocus();
-    }
-
-    private void dropFocus() {
-        if (!focused) return;
-        focused = false;
-        try {
-            ((android.media.AudioManager) getSystemService(AUDIO_SERVICE)).abandonAudioFocusRequest(focus);
-        } catch (Exception ignored) { }
+        focus.drop();
     }
 
     // ---------- «نطق الذكر» ----------
@@ -372,7 +391,7 @@ public class LockService extends Service {
                 @Override public void onSkipToNext() { tapOnce(); }
                 @Override public void onCustomAction(String action, Bundle extras) {
                     if (CUSTOM_TAP.equals(action)) tapOnce();
-                    else if (CUSTOM_STOP.equals(action)) stopSelf();
+                    else if (CUSTOM_STOP.equals(action)) stopByHand();
                 }
                 @SuppressWarnings("deprecation")
                 @Override public boolean onMediaButtonEvent(Intent i) {

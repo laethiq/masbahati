@@ -59,12 +59,16 @@ public class FloatingService extends Service {
     private int index;
     private int count;
 
+    // «ذكّرني بالذكر الجاي»: the next dhikr, said once.
+    private NextVoice next;
+
     // «تلقائي»: when the app was counting by itself, the bubble goes on at the same pace (0 = off).
     private int autoMs;
     private final Runnable autoTick = () -> {
         if (autoMs <= 0 || bubble == null || appVisible) return;
         // Lock-screen tasbih is on: it counts by itself (also with the screen off), not twice.
         if (LockService.instance != null) { scheduleAuto(); return; }
+        if (next.busy()) return; // goes on a full beat after the words (see onCreate)
         tap();
     };
 
@@ -106,6 +110,7 @@ public class FloatingService extends Service {
             return;
         }
         wm = (WindowManager) getSystemService(WINDOW_SERVICE);
+        next = new NextVoice(this, stream, this::scheduleAuto);
         buildBubble();
         reload();
         // Added now, while the app is still on screen: Xiaomi refuses new pop-up windows from the background.
@@ -124,6 +129,7 @@ public class FloatingService extends Service {
         trace(this, "stop");
         if (instance == this) instance = null;
         main.removeCallbacks(autoTick);
+        if (next != null) next.release();
         stream.stop();
         releaseWake();
         if (LockService.instance == null) TapSound.release();
@@ -322,6 +328,7 @@ public class FloatingService extends Service {
             autoMs = ms;
             scheduleAuto();
         }
+        next.prepare();
         render();
     }
 
@@ -332,7 +339,8 @@ public class FloatingService extends Service {
             // Goes on with the screen off too (the phone would otherwise sleep between taps).
             holdWake();
             // Its sounds go through one steady stream: short ones are cut off with the screen off.
-            if (TasbihState.soundOn(this) && LockService.instance == null) stream.start(TasbihState.tapSound(this), 0, main, () -> { });
+            boolean sound = TasbihState.soundOn(this);
+            if ((sound || NextVoice.on(this)) && LockService.instance == null) stream.start(sound ? TasbihState.tapSound(this) : null, 0, main, () -> { });
             else stream.stop();
             main.postDelayed(autoTick, autoMs);
         } else {
@@ -458,8 +466,11 @@ public class FloatingService extends Service {
     /** One tasbih (a tap on the bubble, or auto): the same rules, vibration and sound as in the app. */
     private void tap() {
         if (items.length() == 0) return;
-        boolean ends = TasbihState.nextTapEndsSession(FloatingPlugin.prefs(this));
+        SharedPreferences p = FloatingPlugin.prefs(this);
+        boolean ends = TasbihState.nextTapEndsSession(p);
+        String after = TasbihState.nextTapEndsDhikr(p) ? TasbihState.sayAfter(p) : null;
         boolean big = TasbihState.tap(this);
+        if (after != null && NextVoice.on(this)) next.say(after);
         reload();
         if (TasbihState.soundOn(this)) {
             if (stream.running()) stream.tap();

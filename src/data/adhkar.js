@@ -17,6 +17,9 @@ const V = {
 /** Shown above any dhikr that has no verse or source of its own. */
 export const GENERIC_VERSE = { text: 'أَلَا بِذِكْرِ اللَّهِ تَطْمَئِنُّ الْقُلُوبُ', ref: 'سورة الرعد ٢٨' };
 
+/** Said aloud when a whole session is finished («ذكّرني بالذكر الجاي»): the words of the end card. */
+export const DONE_SAY = 'تَقَبَّلَ اللَّهُ';
+
 const TAHLIL_FULL = 'لَا إِلَٰهَ إِلَّا اللَّهُ وَحْدَهُ لَا شَرِيكَ لَهُ، لَهُ الْمُلْكُ وَلَهُ الْحَمْدُ، وَهُوَ عَلَىٰ كُلِّ شَيْءٍ قَدِيرٌ';
 
 /** Short adhkar offered in the session editor. */

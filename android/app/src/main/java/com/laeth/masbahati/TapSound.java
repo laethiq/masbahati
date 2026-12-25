@@ -178,6 +178,20 @@ final class TapSound {
         }
     }
 
+    /** The app's chime when a dhikr is finished (playComplete(), without its shimmer). */
+    static float[] chime() {
+        float[] b = new float[(int) (SR * 1.8)];
+        double[] notes = {880, 1318.5, 1760, 2637};
+        for (int n = 0; n < notes.length; n++) {
+            int s0 = (int) (n * 0.06 * SR);
+            for (int i = 0; s0 + i < b.length; i++) {
+                double t = (double) i / SR;
+                b[s0 + i] += (float) (Math.sin(2 * Math.PI * notes[n] * t) * env(t, 0.3 / (n + 1) + 0.05, 0.01, 1.6) * 0.45);
+            }
+        }
+        return b;
+    }
+
     /** A two-pole filter (the same shapes as WebAudio's BiquadFilterNode). */
     private static final class Biquad {
         final double b0, b1, b2, a1, a2;

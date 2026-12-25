@@ -6,6 +6,8 @@
  */
 import { Capacitor, registerPlugin } from '@capacitor/core';
 import { App } from '@capacitor/app';
+import { DONE_SAY } from '../data/adhkar.js';
+import { sayOf } from '../core/next.js';
 
 export const Floating = registerPlugin('Floating');
 
@@ -16,8 +18,11 @@ export function payload(session, progress, settings, autoMs = 0) {
   return {
     sessionId: session.id,
     sessionName: session.name,
-    // -1 = «بلا حد» (plain JSON for the Java side)
-    items: session.items.map((i) => ({ text: i.text, target: i.target ?? -1 })),
+    // -1 = «بلا حد» (plain JSON for the Java side); say = its name, when it is not said in its own words
+    items: session.items.map((i) => {
+      const say = sayOf(i);
+      return { text: i.text, target: i.target ?? -1, ...(say !== i.text && { say }) };
+    }),
     index: progress.index,
     count: progress.count,
     vibrate: !!settings.vibration,
@@ -27,6 +32,9 @@ export function payload(session, progress, settings, autoMs = 0) {
     // «نطق الذكر»: said aloud also with the screen locked
     speak: !!settings.speak,
     speakRate: Number(settings.speakRate) || 1,
+    // «ذكّرني بالذكر الجاي»: the next dhikr said once when the one before it is finished
+    nextVoice: !!settings.nextVoice,
+    endSay: DONE_SAY,
   };
 }
 
@@ -97,13 +105,21 @@ export async function lockRunning() {
   try { return (await Floating.lockRunning()).value; } catch { return false; }
 }
 
-/** autoMs: «تلقائي» goes on with the screen locked at this pace (0 = off). */
-export function startLock(session, progress, settings, autoMs = 0) {
-  return Floating.lockStart({ ...payload(session, progress, settings, autoMs), volume: settings.volumeTap === true });
+/**
+ * autoMs: «تلقائي» goes on with the screen locked at this pace (0 = off).
+ * once: it came on with auto in one go («بالخلفية»), so it goes away by itself when the session is finished.
+ */
+export function startLock(session, progress, settings, autoMs = 0, once = false) {
+  return Floating.lockStart({ ...payload(session, progress, settings, autoMs), volume: settings.volumeTap === true, once });
 }
 
 export function stopLock() {
   return Floating.lockStop().catch(() => {});
+}
+
+/** ✕ was pressed in the phone's player while the app is on screen (away from it, consumeFloating() tells: autoEnded). */
+export function onLockStopped(fn) {
+  Floating.addListener('lockStopped', fn);
 }
 
 /**

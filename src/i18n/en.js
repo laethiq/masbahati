@@ -105,4 +105,12 @@ export default {
   "s.toBottom": "To the bottom",
   "s.more": "Options for {name}",
   "s.errSectionName": "Write the section name",
+  "c.away": "Background",
+  "c.awayTitle": "Tasbih with the screen off",
+  "c.awayNote": "One button starts auto tasbih and the lock screen together. Choose the seconds between tasbihs, or let it learn your pace, then turn off the screen and recite.",
+  "c.awayStart": "Start in the background",
+  "c.awayOn": "On: one tasbih every {s} seconds. Turn off the screen and recite.",
+  "c.awayOff": "Background tasbih stopped",
+  "c.nextVoice": "Tell me the next dhikr",
+  "c.nextVoiceNote": "When a dhikr is finished, the app says the next one aloud, once, so you know where you are with the screen off.",
 };

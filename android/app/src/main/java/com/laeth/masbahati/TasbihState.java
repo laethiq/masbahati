@@ -93,13 +93,27 @@ final class TasbihState {
         return FloatingPlugin.prefs(ctx).getString("tapSound", "wood");
     }
 
+    /** Whether the next tap finishes the dhikr being counted. */
+    static boolean nextTapEndsDhikr(SharedPreferences p) {
+        JSONArray items = items(p);
+        int[] pos = position(p, items);
+        int t = target(items, pos[0]);
+        return t > 0 && pos[1] + 1 >= t;
+    }
+
     /** Whether the next tap finishes the whole session (its last dhikr reaches its target). */
     static boolean nextTapEndsSession(SharedPreferences p) {
         JSONArray items = items(p);
-        if (items.length() == 0) return false;
-        int[] pos = position(p, items);
-        int t = target(items, pos[0]);
-        return t > 0 && pos[0] == items.length() - 1 && pos[1] + 1 >= t;
+        return position(p, items)[0] == items.length() - 1 && nextTapEndsDhikr(p);
+    }
+
+    /** What is said when the dhikr being counted is finished: the one after it, or the end («ذكّرني بالذكر الجاي»). */
+    static String sayAfter(SharedPreferences p) {
+        JSONArray items = items(p);
+        int next = position(p, items)[0] + 1;
+        if (next >= items.length()) return p.getString("endSay", "");
+        JSONObject it = items.optJSONObject(next);
+        return it == null ? "" : it.optString("say", it.optString("text", ""));
     }
 
     static void buzz(Context ctx, boolean big) {

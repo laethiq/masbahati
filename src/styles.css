@@ -946,7 +946,7 @@ html[data-theme='dark'] .counter:not(.theme-plain):not(.dark-scene) .nav { backg
 .speak-box .card { margin: 0; }
 .speak-box .chips button { padding: 6px 14px; border: 1px solid var(--line); border-radius: 18px; background: var(--card); }
 .speak-box .chips button[aria-pressed='true'] { background: var(--olive); border-color: var(--olive); color: #fff; }
-.tools button[data-act='lock'][aria-pressed='true'] { color: #fff; background: var(--olive-dark); border-color: var(--olive-dark); opacity: 1; }
+.tools button[data-act='lock'][aria-pressed='true'], .tools button[data-act='away'][aria-pressed='true'] { color: #fff; background: var(--olive-dark); border-color: var(--olive-dark); opacity: 1; }
 
 /* ---------- «الرئيسية» ---------- */
 .hm-body { padding-top: calc(10px + var(--safe-top)); }

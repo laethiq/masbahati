@@ -6,6 +6,7 @@ import android.app.NotificationManager;
 import android.app.PendingIntent;
 import android.app.Service;
 import android.content.Intent;
+import android.content.SharedPreferences;
 import android.content.pm.ServiceInfo;
 import android.os.Build;
 import android.os.Bundle;
@@ -50,6 +51,10 @@ public class VoiceService extends Service {
     private boolean onDeviceHeard;
     private boolean speechInSeg;
     private int onDeviceMisses;
+    // «ذكّرني بالذكر الجاي»: the next dhikr, said once.
+    private NextVoice next;
+    // The phone itself is speaking until then («نطق الذكر», «ذكّرني بالذكر الجاي»).
+    private static volatile long ownVoiceUntil;
 
     @Override
     public IBinder onBind(Intent intent) {
@@ -84,6 +89,8 @@ public class VoiceService extends Service {
             wakeLock.setReferenceCounted(false);
             wakeLock.acquire(6 * 60 * 60 * 1000L);
         }
+        next = new NextVoice(this, new TapStream(), () -> { });
+        next.prepare();
         listen();
         return START_NOT_STICKY;
     }
@@ -93,12 +100,15 @@ public class VoiceService extends Service {
         stopped = true;
         instance = null;
         main.removeCallbacksAndMessages(null);
+        if (next != null) next.release();
         if (recognizer != null) {
             try { recognizer.destroy(); } catch (Exception ignored) { }
             recognizer = null;
         }
         if (wakeLock != null && wakeLock.isHeld()) wakeLock.release();
         super.onDestroy();
+        // An update that came between the stop and now has put the notification up again: «صوتي» would look on.
+        ((NotificationManager) getSystemService(NOTIFICATION_SERVICE)).cancel(NOTIFICATION_ID);
     }
 
     private boolean startInForeground() {
@@ -180,7 +190,24 @@ public class VoiceService extends Service {
     private void again(long delay) {
         if (stopped) return;
         main.removeCallbacks(listenRunnable);
-        main.postDelayed(listenRunnable, delay);
+        main.postDelayed(listenRunnable, Math.max(delay, ownVoiceUntil - SystemClock.elapsedRealtime()));
+    }
+
+    /**
+     * The phone starts saying something by itself (on), or has said it: what the microphone hears of it must
+     * not be counted, so listening stops meanwhile. (At most half a minute, if its end is never told.)
+     */
+    static void ownVoice(boolean on) {
+        ownVoiceUntil = SystemClock.elapsedRealtime() + (on ? 30_000 : 300);
+        VoiceService v = instance;
+        if (v == null) return;
+        v.main.post(() -> {
+            if (v.stopped || !v.started) return;
+            if (v.recognizer != null) {
+                try { v.recognizer.cancel(); } catch (Exception ignored) { }
+            }
+            v.again(0);
+        });
     }
 
     private final Runnable listenRunnable = this::listen;
@@ -262,7 +289,7 @@ public class VoiceService extends Service {
     }
 
     private void heard(Bundle b) {
-        if (b == null) return;
+        if (b == null || SystemClock.elapsedRealtime() < ownVoiceUntil) return;
         ArrayList<String> texts = b.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION);
         if (texts == null || texts.isEmpty() || texts.get(0) == null) return;
         if (onDevice && !texts.get(0).trim().isEmpty()) onDeviceHeard = true;
@@ -279,15 +306,22 @@ public class VoiceService extends Service {
         for (int i = 0; i < n; i++) {
             // Stop when the dhikr changes (its target was reached): the rest belongs to the old one.
             if (!VoiceMatcher.key(TasbihState.currentText(this)).equals(key)) break;
+            SharedPreferences p = FloatingPlugin.prefs(this);
+            String after = TasbihState.nextTapEndsDhikr(p) ? TasbihState.sayAfter(p) : null;
             boolean big = TasbihState.tap(this);
+            if (after != null && NextVoice.on(this)) next.say(after);
             if (TasbihState.vibrateOn(this)) TasbihState.buzz(this, big);
         }
         if (FloatingService.instance != null) FloatingService.instance.reload();
         updateNotification();
     }
 
-    /** The app handed over new progress (see FloatingPlugin.sync). */
+    /** The app handed over new progress (called from the plugin's thread, see FloatingPlugin.sync). */
     void refresh() {
-        updateNotification();
+        main.post(() -> {
+            if (stopped) return;
+            updateNotification();
+            if (next != null) next.prepare();
+        });
     }
 }

@@ -213,4 +213,12 @@ export default {
   "s.toBottom": "Tout en bas",
   "s.more": "Options de {name}",
   "s.errSectionName": "Écrivez le nom de la section",
+  "c.away": "Arrière-plan",
+  "c.awayTitle": "Tasbih écran éteint",
+  "c.awayNote": "Un seul bouton lance ensemble le tasbih automatique et l’écran verrouillé. Choisissez les secondes entre deux tasbih, ou laissez-le apprendre votre rythme, puis éteignez l’écran et récitez.",
+  "c.awayStart": "Démarrer en arrière-plan",
+  "c.awayOn": "Activé : un tasbih toutes les {s} secondes. Éteignez l’écran et récitez.",
+  "c.awayOff": "Tasbih en arrière-plan arrêté",
+  "c.nextVoice": "Dis-moi le dhikr suivant",
+  "c.nextVoiceNote": "Quand un dhikr est terminé, l’application dit le suivant à voix haute, une seule fois : vous savez où vous en êtes, écran éteint.",
 };

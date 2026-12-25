@@ -213,4 +213,12 @@ export default {
   "s.toBottom": "En alta",
   "s.more": "{name} seçenekleri",
   "s.errSectionName": "Bölüm adını yazın",
+  "c.away": "Arka plan",
+  "c.awayTitle": "Ekran kapalıyken tesbih",
+  "c.awayNote": "Tek düğme otomatik tesbihi ve kilit ekranını birlikte başlatır. Tesbihler arasındaki saniyeyi seçin ya da hızınızı öğrensin, sonra ekranı kapatıp zikredin.",
+  "c.awayStart": "Arka planda başlat",
+  "c.awayOn": "Açık: her {s} saniyede bir tesbih. Ekranı kapatıp zikredin.",
+  "c.awayOff": "Arka plan tesbihi durdu",
+  "c.nextVoice": "Sıradaki zikri söyle",
+  "c.nextVoiceNote": "Bir zikir bitince uygulama sıradakini bir kez sesli söyler; böylece ekran kapalıyken nerede olduğunuzu bilirsiniz.",
 };

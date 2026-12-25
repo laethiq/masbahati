@@ -36,6 +36,8 @@ export const ICONS = {
   contrast: s('<circle cx="12" cy="12" r="8.5"/><path d="M12 3.5a8.5 8.5 0 0 1 0 17z" fill="currentColor"/>'),
   data: s('<ellipse cx="12" cy="6" rx="7.5" ry="2.8"/><path d="M4.5 6v12c0 1.5 3.4 2.8 7.5 2.8s7.5-1.3 7.5-2.8V6M4.5 12c0 1.5 3.4 2.8 7.5 2.8s7.5-1.3 7.5-2.8"/>'),
   home: s('<path d="M4 11.5L12 4.5l8 7"/><path d="M6.5 9.8V19.5h11V9.8"/><path d="M10 19.5v-5h4v5"/>'),
+  // a phone with its screen off, counting on
+  away: s('<rect x="6" y="2.5" width="12" height="19" rx="2.5"/><path d="M14.6 13.4A3.6 3.6 0 0 1 10.6 8.2a3.6 3.6 0 1 0 4 5.2z" fill="currentColor"/>'),
   lock: s('<rect x="5.5" y="10.5" width="13" height="9.5" rx="2"/><path d="M8.5 10.5V8a3.5 3.5 0 0 1 7 0v2.5"/><circle cx="12" cy="15" r="1.2" fill="currentColor"/>'),
   speak: s('<path d="M4 10v4h3.5l4.5 3.5v-11L7.5 10z"/><path d="M15 9.5c.9.7 1.4 1.5 1.4 2.5s-.5 1.8-1.4 2.5"/><path d="M17.5 7c1.6 1.3 2.5 3 2.5 5s-.9 3.7-2.5 5"/>'),
   pin: s('<path d="M12 21s-6.5-5.6-6.5-11a6.5 6.5 0 0 1 13 0c0 5.4-6.5 11-6.5 11z"/><circle cx="12" cy="10" r="2.4"/>'),

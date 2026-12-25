@@ -71,8 +71,8 @@ public class FloatingPlugin extends Plugin {
      */
     private void startAutoAway() {
         SharedPreferences p = prefs(getContext());
-        if (p.getInt("autoMs", 0) <= 0 || FloatingService.instance != null || LockService.instance != null) return;
-        p.edit().putBoolean("lockByAuto", true).putBoolean("autoEnded", false).apply();
+        if (p.getInt("autoMs", 0) <= 0 || FloatingService.instance != null || LockService.instance != null || LockService.starting) return;
+        p.edit().putBoolean("lockByAuto", true).putBoolean("lockOnce", false).putBoolean("autoEnded", false).apply();
         Intent i = new Intent(getContext(), LockService.class);
         try {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) getContext().startForegroundService(i);
@@ -282,6 +282,11 @@ public class FloatingPlugin extends Plugin {
 
     // ---------- «شاشة القفل» ----------
 
+    /** ✕ was pressed in the player while the app is on screen. */
+    void emitLockStopped() {
+        notifyListeners("lockStopped", new JSObject());
+    }
+
     @PluginMethod
     public void lockStart(PluginCall call) {
         SharedPreferences p = prefs(getContext());
@@ -289,15 +294,20 @@ public class FloatingPlugin extends Plugin {
         if (p.getInt("pending", 0) == 0) writeSession(call, false);
         // Sound, vibration, «نطق الذكر» and the auto pace go on with the screen locked.
         writeSettings(call);
-        p.edit().putBoolean("lockVolume", Boolean.TRUE.equals(call.getBoolean("volume", false))).putBoolean("autoEnded", false).apply();
+        // once: it came on together with auto («بالخلفية»), so it goes away when the session is finished.
+        p.edit().putBoolean("lockVolume", Boolean.TRUE.equals(call.getBoolean("volume", false)))
+            .putBoolean("lockOnce", Boolean.TRUE.equals(call.getBoolean("once", false)))
+            .putBoolean("autoEnded", false).apply();
         if (LockService.instance != null) {
             LockService.instance.refresh();
         } else {
             Intent i = new Intent(getContext(), LockService.class);
+            LockService.starting = true;
             try {
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) getContext().startForegroundService(i);
                 else getContext().startService(i);
             } catch (Exception e) {
+                LockService.starting = false;
                 call.reject("failed");
                 return;
             }
@@ -314,7 +324,7 @@ public class FloatingPlugin extends Plugin {
     @PluginMethod
     public void lockRunning(PluginCall call) {
         JSObject r = new JSObject();
-        r.put("value", LockService.instance != null);
+        r.put("value", LockService.instance != null || LockService.starting);
         call.resolve(r);
     }
 
@@ -346,8 +356,13 @@ public class FloatingPlugin extends Plugin {
 
     private void finish(String id, String err) {
         PluginCall c;
-        synchronized (speaking) { c = speaking.remove(id); }
+        boolean last;
+        synchronized (speaking) {
+            c = speaking.remove(id);
+            last = speaking.isEmpty();
+        }
         if (c == null) return;
+        if (last) VoiceService.ownVoice(false);
         if (err == null) c.resolve(); else c.reject(err);
     }
 
@@ -379,6 +394,7 @@ public class FloatingPlugin extends Plugin {
             tts.setSpeechRate(rate == null ? 1f : rate.floatValue());
             String id = "u" + (++utterances);
             synchronized (speaking) { speaking.put(id, call); }
+            VoiceService.ownVoice(true);
             int ok = tts.speak(text, TextToSpeech.QUEUE_FLUSH, null, id);
             if (ok != TextToSpeech.SUCCESS) finish(id, "error");
         });
@@ -428,7 +444,7 @@ public class FloatingPlugin extends Plugin {
         r.put("sessionId", p.getString("sessionId", ""));
         r.put("running", FloatingService.instance != null);
         r.put("lock", LockService.instance != null);
-        // The bubble finished the session while counting by itself: the app stops its own auto too.
+        // The session was finished while away, or ✕ was pressed in the player: the app stops its own auto too.
         r.put("autoEnded", p.getBoolean("autoEnded", false));
         p.edit().putInt("pending", 0).putBoolean("autoEnded", false).apply();
         call.resolve(r);
@@ -447,6 +463,8 @@ public class FloatingPlugin extends Plugin {
         }
         if (d.has("speak")) e.putBoolean("speak", Boolean.TRUE.equals(call.getBoolean("speak", false)));
         if (d.has("speakRate")) e.putFloat("speakRate", (float) d.optDouble("speakRate", 1.0));
+        if (d.has("nextVoice")) e.putBoolean("nextVoice", Boolean.TRUE.equals(call.getBoolean("nextVoice", false)));
+        if (d.has("endSay")) e.putString("endSay", call.getString("endSay", ""));
         e.apply();
     }
 

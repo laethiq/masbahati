@@ -13,7 +13,7 @@ import { tap, clampProgress, sessionTarget } from './core/session.js';
 import { skyStep } from './core/sky.js';
 import { addCount } from './core/stats.js';
 import { localDateKey } from './core/date.js';
-import { consumeFloating, syncFloating } from './platform/floating.js';
+import { consumeFloating, onLockStopped, syncFloating } from './platform/floating.js';
 import { voiceSupported, startVoice, stopVoice, voiceOn, voiceNative, voiceAlive, heard } from './platform/voice.js';
 import { startReminderEngine } from './platform/notify.js';
 import { mountCounter } from './ui/counter.js';
@@ -136,7 +136,7 @@ function applyTaps(sessionId, n) {
 /** Replays the taps made in the floating bubble or heard with the screen off (Android). */
 async function applyFloatingTaps() {
   const r = await consumeFloating();
-  // The bubble finished the session counting by itself: the app's «تلقائي» stops too (as at the end in the app).
+  // The session was finished while away (or ✕ was pressed in the player): the app's «تلقائي» stops too.
   if (r?.autoEnded) ctx.stopAuto?.();
   if (!r || !r.taps) return 0;
   const changed = applyTaps(r.sessionId, r.taps);
@@ -203,7 +203,9 @@ if (Capacitor.isNativePlatform()) {
     else if (ctx.screen !== 'home') ctx.go('home');
     else { flush(); App.exitApp(); }
   });
+  onLockStopped(() => ctx.lockStopped?.());
   App.addListener('pause', () => {
+    ctx.holdAuto?.(true);
     flush();
     // The bubble (if it is on) continues from where the app is now.
     const s = ctx.state.sessions.find((x) => x.id === ctx.state.lastSessionId);
@@ -211,6 +213,7 @@ if (Capacitor.isNativePlatform()) {
   });
   App.addListener('resume', async () => {
     const changed = await applyFloatingTaps();
+    ctx.holdAuto?.(false);
     // «إيقاف» was pressed in the notification while the app was away.
     if (!(await voiceAlive())) {
       ctx.state.settings.voice = false;

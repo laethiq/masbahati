@@ -2,6 +2,7 @@ import { tap, undo, skip, ringView, sessionTarget, sessionDone, sceneView, RING_
 import { addCount } from '../core/stats.js';
 import { localDateKey } from '../core/date.js';
 import { normalizeDhikr } from '../core/text.js';
+import { nextCue, sayOf } from '../core/next.js';
 import { sessionSky, skyStep } from '../core/sky.js';
 import { verseFor } from '../data/adhkar.js';
 import { playTap, playComplete, TAP_SOUNDS } from '../audio/sounds.js';
@@ -76,6 +77,7 @@ export function mountCounter(app, ctx) {
         <span class="tools-gap"></span>
         <button data-act="sound" aria-pressed="true">${ICONS.sound}<span>${t('c.sound')}</span></button>
         <button data-act="vibration" aria-pressed="true">${ICONS.vibrate}<span>${t('c.vibration')}</span></button>
+        ${floatingSupported() ? `<button data-act="away" aria-pressed="false">${ICONS.away}<span>${t('c.away')}</span></button>` : ''}
         <button data-act="auto" aria-pressed="false">${ICONS.auto}<span>${t('c.auto')}</span></button>
         ${ctx.voiceSupported?.() ? `<button data-act="voice" aria-pressed="false">${ICONS.mic}<span>${t('c.voice')}</span></button>` : ''}
         ${floatingSupported() ? `<button data-act="float" aria-pressed="false">${ICONS.float}<span>${t('c.float')}</span></button>` : ''}
@@ -119,7 +121,7 @@ export function mountCounter(app, ctx) {
     ring: $('.ring'), beads: $('.beads'), ripples: $('.ripples'), formLayer: $('.form-layer'),
     dhikr: $('.dhikr'), count: $('.count'), lap: $('.lap'),
     next: $('.next-btn'), zone: $('.tapzone'), scene: $('.scene'), bg: $('.scene-bg'), panel: $('.dhikr-panel'),
-    sound: $('[data-act="sound"]'), vibration: $('[data-act="vibration"]'), float: $('[data-act="float"]'), voice: $('[data-act="voice"]'), lock: $('[data-act="lock"]'),
+    sound: $('[data-act="sound"]'), vibration: $('[data-act="vibration"]'), float: $('[data-act="float"]'), voice: $('[data-act="voice"]'), lock: $('[data-act="lock"]'), away: $('[data-act="away"]'),
     auto: $('[data-act="auto"]'), autoLabel: $('[data-act="auto"] span'), hint: $('.auto-hint'),
     gloss: $('.gloss'), glossLat: $('.gloss b'), glossMean: $('.gloss span'),
   };
@@ -501,9 +503,12 @@ export function mountCounter(app, ctx) {
     }
   }
 
-  function feedback(big, item) {
+  /** cue = the dhikr that comes now, said once («ذكّرني بالذكر الجاي»), or null. */
+  function feedback(big, item, cue) {
     if (state.settings.speak && item) say(item.text);
     else if (state.settings.sound) { if (big) playComplete(); else playTap(tapSound()); }
+    // «تلقائي» goes on a full beat after the words: the person says the new dhikr in that time.
+    if (cue) say(cue).then(() => { if (autoOn) scheduleAuto(); });
     if (state.settings.vibration) vibrate(big ? 'complete' : 'tap');
   }
 
@@ -527,7 +532,7 @@ export function mountCounter(app, ctx) {
     const longItem = r.item.target === null || r.item.target > RING_FIT;
     const lapDone = longItem && !dhikrDone && tappedCount % RING_MAX === 0;
     const big = dhikrDone || lapDone;
-    feedback(big, r.item);
+    feedback(big, r.item, nextCue(session, r, state.settings));
 
     // Show the bead that was just lit before anything moves on.
     doneShown = sessionDoneNow;
@@ -714,11 +719,17 @@ export function mountCounter(app, ctx) {
   // ---------- «القفل»: tasbih from the lock screen and the volume buttons ----------
   async function refreshLock() {
     if (!els.lock || document.hidden) return;
-    els.lock.setAttribute('aria-pressed', String(await lockRunning()));
+    const was = ctx.away;
+    const on = await lockRunning();
+    if (!screen.isConnected) return; // drawn again meanwhile: the new one looks for itself
+    els.lock.setAttribute('aria-pressed', String(on));
+    // «بالخلفية» was stopped from the lock screen (✕): the app's own auto does not go on either.
+    if (!on && was && was === ctx.away) stopAuto(true);
   }
 
   async function toggleLock() {
     if (await lockRunning()) {
+      ctx.away = null;
       await stopLock();
       toast(t('c.lockOff'));
       refreshLock();
@@ -749,7 +760,7 @@ export function mountCounter(app, ctx) {
   // ---------- «نطق الذكر» ----------
   let speechWarned = false;
   function say(text) {
-    speak(text, state.settings.speakRate || 1).catch(async (e) => {
+    return speak(text, state.settings.speakRate || 1).catch(async (e) => {
       if (speechWarned) return;
       speechWarned = true;
       if (String(e?.message || e).includes('no-arabic') || (await speechState()) !== 1) {
@@ -759,10 +770,32 @@ export function mountCounter(app, ctx) {
     });
   }
 
+  /** What the voice would say now, heard at once when it is turned on or its speed is changed. */
+  function saySample() {
+    const at = progress().index;
+    if (state.settings.speak) say(session.items[at]?.text || '');
+    else if (state.settings.nextVoice) say(sayOf(session.items[(at + 1) % session.items.length]));
+  }
+
+  /** «ذكّرني بالذكر الجاي»: the switch, in «الصوت» and in «بالخلفية». */
+  function nextVoiceRow() {
+    const row = html(`<label class="st-row card">${ICONS.speak}<span class="st-label">${t('c.nextVoice')}<small>${esc(t('c.nextVoiceNote'))}</small></span>
+      <span class="st-switch"><input type="checkbox" data-next-voice ${state.settings.nextVoice ? 'checked' : ''}><i></i></span></label>`);
+    row.querySelector('input').onchange = (e) => {
+      state.settings.nextVoice = e.target.checked;
+      ctx.save();
+      if (state.settings.nextVoice) saySample();
+      else stopSpeaking();
+    };
+    return row;
+  }
+
   // ---------- «تلقائي»: taps by itself at the chosen or learned pace ----------
   let autoOn = false;
   let autoTimer = null;
+  let held = false; // the app was left (see ctx.holdAuto)
   let learning = null; // tap times while learning the person's pace
+  let learnAway = false; // …for «بالخلفية»: both start once the pace is learned
   let hintTimer = null;
   const secs = (ms) => (ms / 1000).toLocaleString('en-US', { maximumFractionDigits: 2 });
 
@@ -777,6 +810,7 @@ export function mountCounter(app, ctx) {
   function syncAuto() {
     els.auto.setAttribute('aria-pressed', String(autoOn || !!learning));
     els.autoLabel.textContent = autoOn ? t('sec', { s: secs(state.settings.autoMs) }) : t('c.auto');
+    syncAway();
   }
 
   /** The screen stays on while auto counts, or always when «إبقاء الشاشة مضاءة» is on. */
@@ -787,14 +821,14 @@ export function mountCounter(app, ctx) {
   function scheduleAuto() {
     clearTimeout(autoTimer);
     autoTimer = null;
-    if (!autoOn || document.hidden) return;
+    if (!autoOn || held || document.hidden) return;
     autoTimer = setTimeout(() => {
       autoTimer = null;
       if (!autoOn) return;
       if (overlay) { stopAuto(true); return; }
       // A sheet is open: wait for it to close.
-      // «نطق الذكر»: the next one comes after the voice has finished.
-      if (state.settings.speak && isSpeaking()) { autoTimer = setTimeout(() => { autoTimer = null; scheduleAuto(); }, 150); return; }
+      // «نطق الذكر», «ذكّرني بالذكر الجاي»: the next one comes after the voice has finished.
+      if (isSpeaking()) { autoTimer = setTimeout(() => { autoTimer = null; scheduleAuto(); }, 150); return; }
       if (!document.querySelector('.backdrop')) doTap({ auto: true });
       scheduleAuto();
     }, state.settings.autoMs);
@@ -802,6 +836,7 @@ export function mountCounter(app, ctx) {
 
   function startAuto(ms) {
     learning = null;
+    learnAway = false;
     state.settings.autoMs = clampPace(ms);
     ctx.save();
     autoOn = true;
@@ -814,24 +849,77 @@ export function mountCounter(app, ctx) {
     hint(t('c.autoHint', { s: secs(state.settings.autoMs) }));
   }
 
-  function stopAuto(silent = false) {
-    const was = autoOn || !!learning;
+  /** The app stops counting by itself (the counter is left, or drawn again). */
+  function haltAuto() {
     autoOn = false;
     learning = null;
+    learnAway = false;
     clearTimeout(autoTimer);
     autoTimer = null;
     keepAwake(false);
     readyAuto(session, progress(), state.settings, 0);
+  }
+
+  function stopAuto(silent = false) {
+    const was = autoOn || !!learning;
+    haltAuto();
+    endAway();
     syncAuto();
     if (!was) return;
     if (silent) hint('');
     else hint(t('c.autoStopped'));
   }
 
+  // ---------- «بالخلفية»: auto and the lock screen in one go, then the screen can be turned off ----------
+  // ctx.away = the session it is on for (kept when the counter is only drawn again).
+  const awayOn = () => autoOn && ctx.away === session.id;
+
+  function syncAway() {
+    els.away?.setAttribute('aria-pressed', String(awayOn() || learnAway));
+  }
+
+  /** Auto has stopped: the lock screen that came with it goes too. */
+  function endAway() {
+    if (!ctx.away) return;
+    ctx.away = null;
+    els.lock?.setAttribute('aria-pressed', 'false');
+    stopLock();
+  }
+
+  function toggleAway() {
+    if (awayOn() || learnAway) {
+      stopAuto(true);
+      hint(t('c.awayOff'));
+    } else {
+      openAuto(true);
+    }
+  }
+
+  /**
+   * The phone's question (notifications, for the lock-screen player) comes first, with nothing counting:
+   * it hides the app for a moment, as if the screen went off. False = the counter was left meanwhile.
+   */
+  async function askFirst() {
+    stopAuto(true);
+    await ensurePermission().catch(() => false);
+    return screen.isConnected;
+  }
+
+  function startAway(ms) {
+    startAuto(ms);
+    ctx.away = session.id;
+    els.lock?.setAttribute('aria-pressed', 'true');
+    // If it cannot start, auto alone also goes on with the screen off.
+    startLock(session, progress(), state.settings, state.settings.autoMs, true).catch(() => { ctx.away = null; refreshLock(); });
+    syncAuto();
+    hint(t('c.awayOn', { s: secs(state.settings.autoMs) }));
+  }
+
   /** «تعلّم قراءتي»: the next LEARN_TAPS taps by hand set the pace. */
-  function startLearning() {
+  function startLearning(away = false) {
     stopAuto(true);
     learning = [];
+    learnAway = away;
     syncAuto();
     hint(t('c.learnHint', { n: fmt(LEARN_TAPS) }), true);
   }
@@ -845,19 +933,23 @@ export function mountCounter(app, ctx) {
     const ms = paceFrom(learning);
     // The learned pace is kept in «سرعاتي», so it is still there after a reset or a new learning.
     state.settings.paces = addPace(state.settings.paces, ms);
+    if (learnAway) { startAway(ms); return; }
     startAuto(ms);
     hint(t('c.learned', { s: secs(ms) }));
   }
 
   const PACES = [1000, 1500, 2000, 3000, 4000, 5000];
 
-  /** «التسبيح التلقائي»: ready paces, «سرعاتي» (typed or learned, with a name if wanted), «تعلّم قراءتي». */
-  function openAuto() {
-    openSheet(t('c.autoTitle'), (sheet, close) => {
+  /**
+   * «التسبيح التلقائي»: ready paces, «سرعاتي» (typed or learned, with a name if wanted), «تعلّم قراءتي».
+   * away = the same for «بالخلفية», with «ذكّرني بالذكر الجاي».
+   */
+  function openAuto(away = false) {
+    openSheet(t(away ? 'c.awayTitle' : 'c.autoTitle'), (sheet, close) => {
       let pace = state.settings.autoMs;
       const box = html(`<div class="auto-sheet">
-        ${autoOn || learning ? `<button class="btn danger block" data-stop>${t('c.autoStop')}</button>` : ''}
-        <p class="sheet-note">${t('c.autoNote')}</p>
+        ${!away && (autoOn || learning) ? `<button class="btn danger block" data-stop>${t('c.autoStop')}</button>` : ''}
+        <p class="sheet-note">${t(away ? 'c.awayNote' : 'c.autoNote')}</p>
         <h3>${t('c.autoEvery')}</h3>
         <div class="chips" data-ready>${PACES.map((ms) => `<button class="chip" data-ms="${ms}">${t('sec', { s: secs(ms) })}</button>`).join('')}</div>
         <div class="my-paces"></div>
@@ -869,12 +961,13 @@ export function mountCounter(app, ctx) {
             <button class="btn ghost" data-save>${t('c.paceSave')}</button>
           </div>
         </div>
-        <button class="btn block" data-start>${t('c.autoStart')}</button>
+        <button class="btn block" data-start>${t(away ? 'c.awayStart' : 'c.autoStart')}</button>
         <div class="quick">
           <h3>${t('c.learnTitle')}</h3>
           <p class="sheet-note">${esc(t('c.learnNote', { n: fmt(LEARN_TAPS) }))}</p>
           <button class="btn ghost block" data-learn>${t('c.learnBtn')}</button>
         </div></div>`);
+      if (away) box.insertBefore(nextVoiceRow(), box.querySelector('[data-start]'));
       const mine = box.querySelector('.my-paces');
       const secsIn = box.querySelector('[data-secs]');
       const nameIn = box.querySelector('[data-name]');
@@ -922,8 +1015,15 @@ export function mountCounter(app, ctx) {
         toast(t('c.paceSaved'));
       });
       box.querySelector('[data-stop]')?.addEventListener('click', () => { close(); stopAuto(); });
-      box.querySelector('[data-start]').addEventListener('click', () => { close(); startAuto(pace); });
-      box.querySelector('[data-learn]').addEventListener('click', () => { close(); startLearning(); });
+      box.querySelector('[data-start]').addEventListener('click', async () => {
+        close();
+        if (!away) startAuto(pace);
+        else if (await askFirst()) startAway(pace);
+      });
+      box.querySelector('[data-learn]').addEventListener('click', async () => {
+        close();
+        if (!away || (await askFirst())) startLearning(away);
+      });
       drawMine();
       if (!PACES.includes(pace)) {
         const saved = (state.settings.paces || []).find((p) => p.ms === pace);
@@ -961,16 +1061,17 @@ export function mountCounter(app, ctx) {
         sp.querySelector('[data-speak]').onchange = (e) => {
           state.settings.speak = e.target.checked;
           ctx.save();
-          if (state.settings.speak) say(session.items[progress().index]?.text || '');
+          if (state.settings.speak) saySample();
           else stopSpeaking();
         };
+        sp.insertBefore(nextVoiceRow(), sp.querySelector('[data-rate]'));
         sp.querySelector('[data-rate]').onclick = (e) => {
           const b = e.target.closest('[data-r]');
           if (!b) return;
           state.settings.speakRate = Number(b.dataset.r);
           ctx.save();
           sp.querySelectorAll('[data-r]').forEach((x) => x.setAttribute('aria-pressed', String(x === b)));
-          if (state.settings.speak) say(session.items[progress().index]?.text || '');
+          saySample();
         };
         sheet.appendChild(sp);
       }
@@ -1009,6 +1110,7 @@ export function mountCounter(app, ctx) {
     else if (act === 'reset') doReset();
     else if (act === 'float') toggleFloat();
     else if (act === 'lock') toggleLock();
+    else if (act === 'away') toggleAway();
     else if (act === 'voice') toggleVoice();
     else if (act === 'auto') openAuto();
     else if (act === 'sound') openSound();
@@ -1070,6 +1172,10 @@ export function mountCounter(app, ctx) {
   ctx.autoMs = () => (autoOn ? state.settings.autoMs : 0);
   ctx.stopAuto = () => stopAuto(true);
   ctx.startAuto = (ms) => startAuto(ms);
+  // The app is left: the phone counts from that moment, a little before the page itself is hidden. One more
+  // beat of the app's own in between would be counted twice.
+  ctx.holdAuto = (on) => { held = on; scheduleAuto(); };
+  ctx.lockStopped = () => { stopAuto(true); refreshLock(); };
   render();
   scene.update(view(progress()));
   // Finished last time and not started again: the scene stays finished (the man upright, daylight).
@@ -1080,6 +1186,7 @@ export function mountCounter(app, ctx) {
     render();
   }
   refreshFloat();
+  if (ctx.away && ctx.away !== session.id) endAway(); // another session was opened
   refreshLock();
   document.addEventListener('visibilitychange', refreshFloat);
   document.addEventListener('visibilitychange', refreshLock);
@@ -1098,11 +1205,15 @@ export function mountCounter(app, ctx) {
     ctx.autoMs = null;
     ctx.stopAuto = null;
     ctx.startAuto = null;
-    stopAuto(true);
+    ctx.holdAuto = null;
+    ctx.lockStopped = null;
+    haltAuto();
+    if (ctx.screen !== 'counter') endAway(); // another screen, not the counter drawn again
     clearTimeout(hintTimer);
     document.removeEventListener('visibilitychange', refreshFloat);
     document.removeEventListener('visibilitychange', refreshLock);
-    stopSpeaking();
+    // Only drawn again (the app is back with the taps made while away): the words being said are heard out.
+    if (ctx.screen !== 'counter' || state.lastSessionId !== session.id) stopSpeaking();
     document.removeEventListener('visibilitychange', onVisible);
     if (switchTimer) clearTimeout(switchTimer);
     document.removeEventListener('keydown', onKey);

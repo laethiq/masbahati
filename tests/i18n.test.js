@@ -1,3 +1,4 @@
+import { readdirSync, readFileSync } from 'node:fs';
 import { describe, it, expect, afterEach } from 'vitest';
 import { LANGS, DICTS, t, setLang, detectLang, tDhikrs, isRtl } from '../src/i18n/index.js';
 import { glossFor, refFor, verseMeaning, sessionName } from '../src/i18n/gloss.js';
@@ -30,6 +31,15 @@ describe('languages', () => {
       expect(keys.filter((k) => !(k in d)), l.id).toEqual([]);
       expect(Object.values(d).every((v) => typeof v === 'string' && v.length > 0), l.id).toBe(true);
     }
+  });
+
+  it('has every text the app asks for (a missing one would show its key on the screen)', () => {
+    const files = readdirSync('src', { recursive: true }).map(String).filter((f) => f.endsWith('.js') && !f.startsWith('i18n'));
+    // t('key') and t(on ? 'key' : 'other')
+    const asked = files.flatMap((f) => [...readFileSync(`src/${f}`, 'utf8').matchAll(/\bt\((?:[^'()]{0,40}\?\s*'([\w.]+)'\s*:\s*)?'([\w.]+)'/g)].flatMap((m) => [m[1], m[2]]));
+    const keys = [...new Set(asked.filter(Boolean))];
+    expect(keys.length).toBeGreaterThan(200);
+    expect(keys.filter((k) => !(k in DICTS.en))).toEqual([]);
   });
 
   it('keeps the same {placeholders} in every language', () => {

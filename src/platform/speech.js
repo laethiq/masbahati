@@ -7,6 +7,10 @@ import { Floating } from './floating.js';
 
 const android = () => Capacitor.getPlatform() === 'android';
 let busy = 0;
+let watcher = null;
+
+/** fn(true) when the app starts speaking, fn(false) when it has finished (null = nobody needs to know). */
+export const onSpeaking = (fn) => { watcher = fn; };
 
 export const speechSupported = () => android() || 'speechSynthesis' in globalThis;
 export const isSpeaking = () => busy > 0;
@@ -14,6 +18,7 @@ export const isSpeaking = () => busy > 0;
 /** Says `text`; resolves when it is said (or cut by the next one). Rejects 'no-arabic' when the phone has no Arabic voice. */
 export async function speak(text, rate = 1) {
   busy++;
+  if (busy === 1) watcher?.(true);
   try {
     if (android()) {
       await Floating.speak({ text, rate });
@@ -29,6 +34,7 @@ export async function speak(text, rate = 1) {
     }
   } finally {
     busy = Math.max(0, busy - 1);
+    if (!busy) watcher?.(false);
   }
 }
 

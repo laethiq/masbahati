@@ -4,11 +4,13 @@
  * - Android: VoiceService.java listens (also with the app in the background or the screen off);
  *   while the app is open it sends the counts here, and in the background it counts by itself
  *   (those taps come back through consumeFloating()). The app keeps it in step with syncFloating().
+ * Listening stops while the app itself speaks, or its own words would be counted (on Android: VoiceService.ownVoice).
  * Matching rules: core/voice.js.
  */
 import { Capacitor } from '@capacitor/core';
 import { voiceKey, createVoiceCounter } from '../core/voice.js';
 import { Floating, payload } from './floating.js';
+import { isSpeaking, onSpeaking } from './speech.js';
 
 const isNative = () => Capacitor.getPlatform() === 'android';
 const WebRecognition = typeof window !== 'undefined' ? window.SpeechRecognition || window.webkitSpeechRecognition : null;
@@ -49,14 +51,16 @@ function startWeb(hooks) {
       hooks.state('denied');
     }
   };
+  const again = () => setTimeout(() => { if (!stopped && !isSpeaking()) try { rec.start(); } catch { /* already started */ } }, 250);
   // The browser stops after a pause in speech: start listening again.
   rec.onend = () => {
     if (stopped) return;
     round++;
-    setTimeout(() => { if (!stopped) try { rec.start(); } catch { /* already started */ } }, 250);
+    again();
   };
+  onSpeaking((on) => { if (on) rec.abort(); else again(); });
   rec.start();
-  return { stop() { stopped = true; try { rec.abort(); } catch { /* not running */ } } };
+  return { stop() { stopped = true; onSpeaking(null); try { rec.abort(); } catch { /* not running */ } } };
 }
 
 /**
