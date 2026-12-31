@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import {
-  tap, undo, skip, clampProgress, ringSize, ringView, sessionTarget, sessionDone,
+  tap, undo, skip, clampProgress, ringSize, ringView, roundsBefore, sessionTarget, sessionDone,
 } from '../src/core/session.js';
 
 const S = {
@@ -96,5 +96,17 @@ describe('session totals', () => {
   it('counts taps done in this run', () => {
     expect(sessionDone(S, { index: 1, count: 5 })).toBe(15);
     expect(sessionDone(FREE, { index: 0, count: 42 })).toBe(42);
+  });
+});
+
+describe('roundsBefore', () => {
+  const three = { items: [{ target: 33 }, { target: 100 }, { target: 34 }, { target: null }, { target: 33 }] };
+  it('counts one round for a short dhikr and one per full 33 of a long one', () => {
+    expect(roundsBefore(three, 0)).toBe(0);
+    expect(roundsBefore(three, 1)).toBe(1);
+    expect(roundsBefore(three, 2)).toBe(4); // 100 = three full rounds
+    expect(roundsBefore(three, 3)).toBe(5); // 34 has its own ring: one round
+    expect(roundsBefore(three, 4)).toBe(5); // «بلا حد» adds nothing
+    expect(roundsBefore(three, 9)).toBe(6);
   });
 });

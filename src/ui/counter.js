@@ -1,4 +1,4 @@
-import { tap, undo, skip, ringView, sessionTarget, sessionDone, sceneView, RING_MAX, RING_FIT } from '../core/session.js';
+import { tap, undo, skip, ringView, roundsBefore, sessionTarget, sessionDone, sceneView, RING_MAX, RING_FIT } from '../core/session.js';
 import { addCount } from '../core/stats.js';
 import { localDateKey } from '../core/date.js';
 import { normalizeDhikr } from '../core/text.js';
@@ -10,7 +10,7 @@ import { paceFrom, clampPace, LEARN_TAPS, addPace, removePace, PACE_NAME_MAX } f
 import { vibrate } from '../platform/haptics.js';
 import { createScene, SCENES } from '../scenes/index.js';
 import { shapePoints, shapeTrack, slidePlace } from './shapes.js';
-import { skinOf, paintSkin } from './beads.js';
+import { skinOf, paintSkin, strengthOf, strengthColors, STRENGTHS } from './beads.js';
 import { formOf, createForm } from './forms.js';
 import { createRainland } from './rainland.js';
 import { html, esc, confirmSheet, openSheet, fmt, toast } from './dom.js';
@@ -94,6 +94,7 @@ export function mountCounter(app, ctx) {
               <defs>
                 <radialGradient id="gLit" cx=".35" cy=".3" r=".75"><stop offset="0" stop-color="#b4c6a8"/><stop offset=".6" stop-color="#7e9472"/><stop offset="1" stop-color="#5f7556"/></radialGradient>
                 <radialGradient id="gUnlit" cx=".35" cy=".3" r=".75"><stop offset="0" stop-color="#ebe2d0"/><stop offset=".6" stop-color="#cdbfa3"/><stop offset="1" stop-color="#ad9d80"/></radialGradient>
+                ${Array.from({ length: STRENGTHS }, (_, i) => `<radialGradient id="gS${i}" cx=".35" cy=".3" r=".75"><stop offset="0"/><stop offset=".6"/><stop offset="1"/></radialGradient>`).join('')}
                 <radialGradient id="gHead" cx=".35" cy=".3" r=".8"><stop offset="0" stop-color="#7a6d60"/><stop offset=".7" stop-color="#4a4038"/><stop offset="1" stop-color="#2f2822"/></radialGradient>
               </defs>
               <circle r="152" fill="none" stroke="#d9cfbc" stroke-width="1.3"/>
@@ -340,19 +341,36 @@ export function mountCounter(app, ctx) {
     streakEl.classList.add('go');
   }
 
-  function setLit(lit) {
+  /**
+   * rounds: full rounds of the string said before this one. The beads still to come keep the colour that
+   * round gave them, the counted ones get the next, stronger one (nothing goes blank after 33).
+   */
+  function setLit(lit, rounds = 0) {
     if (formObj) { formObj.set(lit, formFrac); return; }
-    beadEls.forEach((c, i) => c.setAttribute('fill', i < lit ? 'url(#gLit)' : 'url(#gUnlit)'));
+    const now = `url(#gS${strengthOf(rounds + 1)})`;
+    const before = `url(#gS${strengthOf(rounds)})`;
+    beadEls.forEach((c, i) => c.setAttribute('fill', i < lit ? now : before));
     if (shaped) slideTo(lit);
+  }
+
+  /** The beads' colours of every round, from the theme's or the skin's blank and full colour. */
+  function paintStrengths() {
+    const svg = els.ring.querySelector('svg');
+    const stops = (id) => [...svg.querySelectorAll(`${id} stop`)].map((s) => getComputedStyle(s).stopColor || s.getAttribute('stop-color') || '#000');
+    strengthColors(stops('#gUnlit'), stops('#gLit')).forEach((colors, i) => {
+      svg.querySelectorAll(`#gS${i} stop`).forEach((s, k) => { s.style.stopColor = colors[k]; });
+    });
   }
 
   function renderItem(item) {
     shownItem = item;
     // Each dhikr has its own bead colour in some themes (gold, pearl, cream…), and its own shape.
     const at = Math.max(0, session.items.indexOf(item));
-    els.ring.dataset.tone = String(at % 3);
+    // One colour for the whole session, growing stronger round after round.
+    els.ring.dataset.tone = '0';
     els.ring.dataset.skin = skin;
     paintSkin(els.ring.querySelector('svg'), skin);
+    paintStrengths();
     els.ring.classList.toggle('shaped', shaped);
     els.ring.classList.remove('morph', 'intro');
     if (shaped) {
@@ -408,7 +426,7 @@ export function mountCounter(app, ctx) {
 
   function renderCounts(item, count) {
     const view = ringView(count, item.target);
-    setLit(view.lit);
+    setLit(view.lit, roundsBefore(session, session.items.indexOf(item)) + view.lap - 1);
     els.count.textContent = item.target === null ? fmt(count) : `${fmt(count)} / ${fmt(item.target)}`;
     els.lap.textContent = view.size === RING_MAX && count >= RING_MAX ? t('c.lap', { n: fmt(view.lap) }) : '';
   }
@@ -433,6 +451,8 @@ export function mountCounter(app, ctx) {
     formFrac = doneShown ? 1 : sceneView(session, p).fraction;
     if (item !== shownItem) renderItem(item);
     renderCounts(item, p.count);
+    // Finished and not started again: the whole string keeps the colour it ended with.
+    if (doneShown && !formObj) setLit(beadEls.length, Math.max(0, roundsBefore(session, session.items.length) - 1));
     renderHeader();
     rainland?.set(formFrac);
   }

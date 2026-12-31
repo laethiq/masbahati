@@ -132,6 +132,7 @@ export function normPrayer(p = {}) {
     adhan,
     adhanOn: p?.adhanOn !== false,
     adhanSound: typeof p?.adhanSound === 'string' ? p.adhanSound : '',
+    whenSilent: p?.whenSilent !== false,
     h24: !!p?.h24,
   };
 }

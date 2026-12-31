@@ -39,11 +39,12 @@ public class AdhanPlugin extends Plugin {
         return new File(ctx.getFilesDir(), "adhan_audio");
     }
 
-    /** items: [{ at (ms), title, text }] */
+    /** items: [{ at (ms), title, text }]; whenSilent: the chosen adhan is heard with the phone on silent too. */
     @PluginMethod
     public void schedule(PluginCall call) {
         JSArray items = call.getArray("items", new JSArray());
-        prefs(getContext()).edit().putString("items", items.toString()).apply();
+        prefs(getContext()).edit().putString("items", items.toString())
+            .putBoolean("whenSilent", call.getBoolean("whenSilent", true)).apply();
         reschedule(getContext());
         call.resolve();
     }

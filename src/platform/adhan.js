@@ -18,7 +18,7 @@ export async function scheduleAdhan(state) {
     title: t('pr.adhanNow', { name: t(`pr.${p.prayer}`) }),
     text: state.place?.name || '',
   }));
-  try { await Adhan.schedule({ items }); } catch { /* not available */ }
+  try { await Adhan.schedule({ items, whenSilent: state.prayer?.whenSilent !== false }); } catch { /* not available */ }
 }
 
 /** Reads a chosen audio file as base64 (without the data: prefix). */

@@ -7,7 +7,7 @@ import { ICONS } from './icons.js';
 import { navBar } from './nav.js';
 import { t, lang } from '../i18n/index.js';
 import { timesFor, nextPrayer, TIME_KEYS, PRAYERS } from '../core/praytimes.js';
-import { CITIES, searchCities, searchOnline, currentPosition, nearestCity } from '../core/places.js';
+import { CITIES, km, searchCities, searchOnline, currentPosition, nearestCity } from '../core/places.js';
 import { normPlace } from '../core/store.js';
 import { ensurePermission } from '../platform/notify.js';
 import { scheduleAdhan, setAdhanSound, clearAdhanSound, testAdhan, stopAdhan, adhanSupported } from '../platform/adhan.js';
@@ -61,7 +61,9 @@ export function pickPlace(ctx, onDone) {
       try {
         const p = await currentPosition();
         const near = nearestCity(p);
-        await done({ name: near ? cityName(near) : t('pr.myLoc'), lat: p.lat, lng: p.lng, tz: null, auto: true });
+        // The times are for this exact spot; a city's own name is used only right in it.
+        const name = !near ? t('pr.myLoc') : km(p, near) <= 3 ? cityName(near) : t('pr.near', { name: cityName(near) });
+        await done({ name, lat: p.lat, lng: p.lng, tz: null, auto: true });
       } catch {
         msg.textContent = t('pr.locFail');
       }
@@ -122,8 +124,10 @@ export function mountPrayers(app, ctx) {
           <span class="st-switch"><input type="checkbox" data-adhan ${p.adhanOn ? 'checked' : ''}><i></i></span></label>
         <div class="st-row pr-sound">${ICONS.sound}<span class="st-label">${t('pr.adhanSound')}<small>${esc(p.adhanSound || t('pr.soundPhone'))}</small></span>
           <button class="btn ghost sm" data-test>${ICONS.play} ${t('pr.test')}</button><button class="btn ghost sm" data-stop>${ICONS.stop}</button></div>
-        <label class="st-row pr-file">${ICONS.plus}<span class="st-label">${t('pr.soundPick')}</span><input type="file" accept="audio/*" data-file hidden></label>
-        ${p.adhanSound ? `<button class="st-row danger" data-unsound>${ICONS.trash}<span class="st-label">${t('pr.soundRemove')}</span></button>` : ''}
+        <label class="st-row pr-file">${ICONS.plus}<span class="st-label">${t('pr.soundPick')}${p.adhanSound ? '' : `<small>${t('pr.soundPickSub')}</small>`}</span><input type="file" accept="audio/*" data-file hidden></label>
+        ${p.adhanSound ? `<button class="st-row danger" data-unsound>${ICONS.trash}<span class="st-label">${t('pr.soundRemove')}</span></button>
+        <label class="st-row">${ICONS.bell}<span class="st-label">${t('pr.whenSilent')}</span>
+          <span class="st-switch"><input type="checkbox" data-silent ${p.whenSilent ? 'checked' : ''}><i></i></span></label>` : ''}
       </div>
       <p class="st-note">${esc(t('pr.adhanNote'))}</p>
 
@@ -164,6 +168,9 @@ export function mountPrayers(app, ctx) {
     if (e.target.matches('[data-adhan]')) {
       p.adhanOn = e.target.checked;
       if (p.adhanOn) await ensurePermission().catch(() => false);
+      save();
+    } else if (e.target.matches('[data-silent]')) {
+      p.whenSilent = e.target.checked;
       save();
     } else if (e.target.matches('[data-h24]')) {
       p.h24 = e.target.checked;

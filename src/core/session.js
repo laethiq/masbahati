@@ -64,6 +64,20 @@ export function ringView(count, target) {
   return { size, lit: count % size, lap: Math.floor(count / size) + 1 };
 }
 
+/**
+ * Rounds of the string said before item `index`: one for a short dhikr, one per full 33 of a long one.
+ * The beads' colour grows with it (ui/beads.js). index = items.length: all of the session.
+ */
+export function roundsBefore(session, index) {
+  let n = 0;
+  for (let i = 0; i < Math.min(index, session.items.length); i++) {
+    const target = session.items[i].target;
+    if (target === null) continue;
+    n += target <= RING_FIT ? 1 : Math.max(1, Math.floor(target / RING_MAX));
+  }
+  return n;
+}
+
 /** Sum of all targets, or null when any item is unlimited. */
 export function sessionTarget(session) {
   let sum = 0;

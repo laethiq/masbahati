@@ -16,16 +16,14 @@ import android.net.Uri;
 import android.os.Build;
 import android.os.IBinder;
 import android.os.PowerManager;
-import android.os.VibrationEffect;
-import android.os.Vibrator;
-import android.os.VibratorManager;
 
 import java.io.File;
 
 /**
  * Plays the adhan with a notification «حان الآن وقت صلاة …» and a stop button.
  * The person's chosen recording if there is one, else the phone's notification sound.
- * Phone on silent or vibrate: the notification and a vibration only, no sound.
+ * It never vibrates. Phone on silent or vibrate: the chosen muezzin is still heard (as an alarm is),
+ * unless that is turned off in the prayer screen; then only the notification shows.
  */
 public class AdhanService extends Service {
 
@@ -69,8 +67,9 @@ public class AdhanService extends Service {
         release();
         AudioManager am = (AudioManager) getSystemService(Context.AUDIO_SERVICE);
         boolean silent = am != null && am.getRingerMode() != AudioManager.RINGER_MODE_NORMAL;
-        if (silent) {
-            vibrate();
+        File f = AdhanPlugin.soundFile(this);
+        boolean own = f.exists() && f.length() > 0;
+        if (silent && !(own && AdhanPlugin.prefs(this).getBoolean("whenSilent", true))) {
             stopAll(false);
             return;
         }
@@ -85,8 +84,7 @@ public class AdhanService extends Service {
                 .setUsage(AudioAttributes.USAGE_ALARM)
                 .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
                 .build());
-            File f = AdhanPlugin.soundFile(this);
-            if (f.exists() && f.length() > 0) {
+            if (own) {
                 player.setDataSource(f.getAbsolutePath());
             } else {
                 Uri u = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION);
@@ -99,19 +97,6 @@ public class AdhanService extends Service {
         } catch (Exception e) {
             stopAll(false);
         }
-    }
-
-    private void vibrate() {
-        Vibrator v;
-        if (Build.VERSION.SDK_INT >= 31) {
-            VibratorManager vm = (VibratorManager) getSystemService(Context.VIBRATOR_MANAGER_SERVICE);
-            v = vm == null ? null : vm.getDefaultVibrator();
-        } else {
-            v = (Vibrator) getSystemService(Context.VIBRATOR_SERVICE);
-        }
-        if (v == null || !v.hasVibrator()) return;
-        if (Build.VERSION.SDK_INT >= 26) v.vibrate(VibrationEffect.createWaveform(new long[] {0, 400, 250, 400, 250, 700}, -1));
-        else v.vibrate(1200);
     }
 
     private Notification build(String title, String text) {

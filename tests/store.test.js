@@ -22,6 +22,7 @@ describe('loadState', () => {
     expect(s.place).toBeNull();
     expect(s.prayer.method).toBe('jafari');
     expect(s.prayer.adhanOn).toBe(true);
+    expect(s.prayer.whenSilent).toBe(true); // a chosen muezzin is heard on a silent phone too
     expect(s.prayer.adhan).toEqual({ fajr: true, dhuhr: true, asr: false, maghrib: true, isha: false });
   });
 
